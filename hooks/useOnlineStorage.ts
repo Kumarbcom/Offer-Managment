@@ -146,33 +146,50 @@ export const useOnlineStorage = <T extends {id?: number | string, name?: string}
                             }
                         }
 
-                        // 2. Ultra-lean status sync: only check top 25 recent items (id, status, updated_at) ~ 1 KB
-                        const { data: recentStatuses } = await supabase.from('quotations')
+                        // 2. Ultra-lean delta sync: check the 50 most recently updated items (id, status, updated_at) ~ 2 KB
+                        // This catches BOTH status changes AND revised/edited quotations from any device or tab!
+                        const { data: recentUpdates } = await supabase.from('quotations')
                             .select('id, status, updated_at')
-                            .order('id', { ascending: false })
-                            .limit(25);
+                            .order('updated_at', { ascending: false })
+                            .limit(50);
 
-                        if (recentStatuses && recentStatuses.length > 0 && isMounted) {
-                            let statusChanged = false;
-                            const statusMap = new Map<number, string>();
-                            recentStatuses.forEach((r: any) => statusMap.set(r.id, r.status));
+                        if (recentUpdates && recentUpdates.length > 0 && isMounted) {
+                            const cachedById = new Map<number, any>();
+                            cachedQuotes.forEach((q: any) => { if (q && q.id) cachedById.set(q.id, q); });
 
-                            setState(prev => {
-                                if (!prev) return prev;
-                                const updated = prev.map((q: any) => {
-                                    if (statusMap.has(q.id) && q.status !== statusMap.get(q.id)) {
-                                        statusChanged = true;
-                                        return { ...q, status: statusMap.get(q.id) };
+                            const idsToRefresh: number[] = [];
+                            for (const r of recentUpdates) {
+                                const local = cachedById.get(r.id);
+                                if (!local) {
+                                    idsToRefresh.push(r.id);
+                                } else {
+                                    const remoteTime = r.updated_at ? new Date(r.updated_at).getTime() : 0;
+                                    const localTime = local.updatedAt ? new Date(local.updatedAt).getTime() : 0;
+                                    if (local.status !== r.status || (remoteTime > 0 && remoteTime > localTime)) {
+                                        idsToRefresh.push(r.id);
                                     }
-                                    return q;
-                                });
-                                if (statusChanged) {
-                                    memoryCache.set(tableName, updated);
-                                    idbSet(`cache_${tableName}`, updated);
-                                    return updated as T[];
                                 }
-                                return prev;
-                            });
+                            }
+
+                            if (idsToRefresh.length > 0) {
+                                const { data: refreshedRows } = await supabase.from('quotations')
+                                    .select('*')
+                                    .in('id', idsToRefresh);
+
+                                if (refreshedRows && refreshedRows.length > 0 && isMounted) {
+                                    const mappedRefreshed = refreshedRows.map((q: any) => mapFromSupabase('quotations', q));
+                                    setState(prev => {
+                                        const current = prev || [];
+                                        const map = new Map<number, any>();
+                                        current.forEach((item: any) => { if (item && item.id) map.set(item.id, item); });
+                                        mappedRefreshed.forEach((item: any) => { if (item && item.id) map.set(item.id, item); });
+                                        const merged = Array.from(map.values()).sort((a, b) => (b.id || 0) - (a.id || 0));
+                                        memoryCache.set(tableName, merged);
+                                        idbSet(`cache_${tableName}`, merged);
+                                        return merged as T[];
+                                    });
+                                }
+                            }
                         }
 
                         if (isMounted) setIsLoading(false);
@@ -438,7 +455,11 @@ export const useOnlineStorage = <T extends {id?: number | string, name?: string}
 
         setState(newState); // optimistic update
         memoryCache.set(tableName, newState);
-        idbSet(`cache_${tableName}`, newState);
+        if (tableName === 'quotations') {
+            await idbSet(`cache_${tableName}`, newState);
+        } else {
+            idbSet(`cache_${tableName}`, newState);
+        }
         
         if (newState === undefined) {
             console.warn('State update resulted in undefined. Aborting persistence.');

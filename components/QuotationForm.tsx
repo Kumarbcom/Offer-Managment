@@ -375,6 +375,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   const currentSessionIdRef = useRef<number | null | undefined>(undefined);
   const lastLoadedIdRef = useRef<number | null | undefined>(undefined);
   const originalQuotationOnLoadRef = useRef<Quotation | null>(null);
+  const isDirtyRef = useRef<boolean>(false);
   const formDataRef = useRef<Quotation | null>(formData);
   formDataRef.current = formData;
   const lastEvaluatedDateKeyRef = useRef<string | null>(null);
@@ -638,7 +639,28 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
     // Use structured clone or deep copy to avoid mutating state directly if objects are shared
     let initialQuotation = quotationToEdit ? JSON.parse(JSON.stringify(quotationToEdit)) : createNewQuotation();
     originalQuotationOnLoadRef.current = quotationToEdit ? JSON.parse(JSON.stringify(quotationToEdit)) : null;
+    isDirtyRef.current = false;
     userHasChangedQuotationDateRef.current = false;
+
+    // Background freshness check for existing quotations: if another device/user saved a newer revision,
+    // update the form seamlessly (only if the user hasn't started editing yet).
+    if (editingQuotationId !== null && editingQuotationId > 0) {
+        const targetId = editingQuotationId;
+        fetchSingleQuotation(targetId).then(fresh => {
+            if (!fresh || currentSessionIdRef.current !== targetId || isDirtyRef.current) return;
+            const localRev = Number(initialQuotation.revisionNumber || 0);
+            const remoteRev = Number(fresh.revisionNumber || 0);
+            const localTime = initialQuotation.updatedAt ? new Date(initialQuotation.updatedAt).getTime() : 0;
+            const remoteTime = fresh.updatedAt ? new Date(fresh.updatedAt).getTime() : 0;
+            const detailsChanged = JSON.stringify(initialQuotation.details || []) !== JSON.stringify(fresh.details || []);
+            if (remoteRev > localRev || (remoteTime > 0 && remoteTime > localTime) || detailsChanged || fresh.status !== initialQuotation.status) {
+                const cloned = JSON.parse(JSON.stringify(fresh));
+                originalQuotationOnLoadRef.current = JSON.parse(JSON.stringify(fresh));
+                setFormData(cloned);
+                setQuotations(prev => (prev || []).map(q => q.id === fresh.id ? fresh : q));
+            }
+        }).catch(() => {});
+    }
     
     // Sanitize and patch missing fields for legacy data
     if (initialQuotation.details) {
@@ -771,6 +793,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
 
   const handleRecheckPrices = useCallback(async () => {
     if (!formData || !formData.details || formData.details.length === 0) return;
+    isDirtyRef.current = true;
     const targetDate = formData.quotationDate || getTodayDateString();
     let updatedCount = 0;
 
@@ -1041,6 +1064,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   }, [formData, setQuotations]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    isDirtyRef.current = true;
     const { name, value } = e.target;
     const isNumericId = name === 'salesPersonId';
     if (name === 'quotationDate') {
@@ -1113,6 +1137,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   };
   
   const handleItemChange = async (index: number, field: keyof QuotationItem | `airFreightDetails.${keyof QuotationItem['airFreightDetails']}`, value: any) => {
+    isDirtyRef.current = true;
     setFormData(prev => {
         if (!prev) return null;
         const newDetails = prev.details.map((item, i) => {
@@ -1145,6 +1170,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   };
   
   const handleProductSelect = (index: number, productId: number | string | null) => {
+    isDirtyRef.current = true;
     if (!productId) {
         // Handle clear
         setFormData(prevFormData => {
@@ -1254,6 +1280,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   };
 
   const handleAddItem = (count: number = 1) => { 
+    isDirtyRef.current = true;
     setFormData(prev => {
         if (!prev) return null;
         const newRows = Array.from({ length: count }, () => createEmptyQuotationItem());
@@ -1485,6 +1512,8 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       });
 
       setFormData(savedQuotation);
+      originalQuotationOnLoadRef.current = JSON.parse(JSON.stringify(savedQuotation));
+      isDirtyRef.current = false;
       currentSessionIdRef.current = savedQuotation.id; 
       lastLoadedIdRef.current = savedQuotation.id; 
       
@@ -2463,6 +2492,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => {
+                                        isDirtyRef.current = true;
                                         setFormData(prev => {
                                             if (!prev) return null;
                                             const newRev = (prev.revisionNumber || 0) + 1;

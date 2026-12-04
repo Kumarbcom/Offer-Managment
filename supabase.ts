@@ -90,7 +90,8 @@ export const mapToSupabase = (tableName: TableName, item: any): any => {
             })(),
             comments: item.comments || '',
             details: item.details || [],
-            gst_added: item.gstAdded !== undefined ? item.gstAdded : (item.gst_added !== undefined ? item.gst_added : true)
+            gst_added: item.gstAdded !== undefined ? item.gstAdded : (item.gst_added !== undefined ? item.gst_added : true),
+            updated_at: new Date().toISOString()
         };
         if (item.id && item.id !== 0) {
             payload.id = item.id;
@@ -269,6 +270,7 @@ export const mapFromSupabase = (tableName: TableName, item: any): any => {
             comments: item.comments || '',
             details: item.details || [],
             gstAdded: !!(get(['gst_added', 'gstAdded'], false)),
+            updatedAt: item.updated_at || item.created_at || '',
             revisionNumber: (item.details && item.details[0] && item.details[0]._rev) ? Number(item.details[0]._rev) : 0,
             initialSnapshot: (item.details && item.details[0] && item.details[0]._initialSnapshot) ? item.details[0]._initialSnapshot : undefined
         };
@@ -813,39 +815,84 @@ export async function getProductsPaginated(options: any) {
     const offset = startAfterDoc || 0;
     const activeFilters = filters || {};
 
-    let query = supabase
-        .from('products')
-        .select('*')
-        .order(sortBy === 'partNo' ? 'partNo' : (sortBy === 'hsnCode' ? 'hsn_code' : sortBy), { ascending: sortOrder === 'asc' })
-        .range(offset, offset + pageLimit - 1);
-    
-    if (activeFilters.universal) {
-        const pattern = buildFlexibleSearchRegex(activeFilters.universal);
-        if (pattern) {
-            query = query.or(`partNo.imatch.${pattern},description.imatch.${pattern}`);
-        }
-    } else {
-        if (activeFilters.partNo) {
-            if (activeFilters.partNo.includes('*')) {
-                const branches = activeFilters.partNo.split('*').map((b: string) => b.trim().replace(/[%_]/g, '')).filter(Boolean);
-                const orPattern = branches.map((b: string) => `partNo.ilike.%${b}%`).join(',');
-                if (orPattern) query = query.or(orPattern);
+    const buildQuery = (useFastFallback: boolean) => {
+        const orderCol = useFastFallback
+            ? 'id'
+            : (sortBy === 'partNo' ? 'partNo' : (sortBy === 'hsnCode' ? 'hsn_code' : sortBy));
+        const orderAsc = useFastFallback ? false : (sortOrder === 'asc');
+
+        let query = supabase
+            .from('products')
+            .select('*')
+            .order(orderCol, { ascending: orderAsc })
+            .range(offset, offset + pageLimit - 1);
+
+        if (activeFilters.universal) {
+            const rawTerm = String(activeFilters.universal).trim();
+            if (useFastFallback) {
+                const clean = rawTerm.replace(/[%_\*]/g, '').trim();
+                if (clean) {
+                    query = query.or(`partNo.ilike.%${clean}%,description.ilike.%${clean}%`);
+                }
             } else {
-                const cleanPart = activeFilters.partNo.replace(/[%_\*]/g, '').trim();
-                query = query.ilike('partNo', `%${cleanPart}%`);
+                const pattern = buildFlexibleSearchRegex(rawTerm);
+                if (pattern) {
+                    const escaped = pattern.replace(/"/g, '\\"');
+                    query = query.or(`partNo.imatch."${escaped}",description.imatch."${escaped}"`);
+                }
+            }
+        } else {
+            if (activeFilters.partNo) {
+                if (activeFilters.partNo.includes('*')) {
+                    const branches = activeFilters.partNo.split('*').map((b: string) => b.trim().replace(/[%_]/g, '')).filter(Boolean);
+                    const orPattern = branches.map((b: string) => `partNo.ilike.%${b}%`).join(',');
+                    if (orPattern) query = query.or(orPattern);
+                } else {
+                    const cleanPart = activeFilters.partNo.replace(/[%_\*]/g, '').trim();
+                    query = query.ilike('partNo', `%${cleanPart}%`);
+                }
+            }
+            if (activeFilters.description) {
+                if (useFastFallback) {
+                    const cleanDesc = activeFilters.description.replace(/[%_\*]/g, '').trim();
+                    if (cleanDesc) {
+                        query = query.ilike('description', `%${cleanDesc}%`);
+                    }
+                } else {
+                    const pattern = buildFlexibleSearchRegex(activeFilters.description);
+                    if (pattern) {
+                        query = query.filter('description', 'imatch', pattern);
+                    }
+                }
             }
         }
-        if (activeFilters.description) {
-            const pattern = buildFlexibleSearchRegex(activeFilters.description);
-            if (pattern) {
-                query = query.filter('description', 'imatch', pattern);
-            }
-        }
+        return query;
+    };
+
+    let { data, error } = await buildQuery(false);
+
+    // If Supabase cancels due to statement timeout (57014) or regex parse issue, retry using fast indexed fallback
+    if (error && (
+        error.code === '57014' ||
+        error.code === 'PGRST100' ||
+        String(error.message || '').toLowerCase().includes('timeout') ||
+        String(error.message || '').toLowerCase().includes('canceling statement')
+    )) {
+        console.warn("getProductsPaginated primary query slow/failed, retrying fast fallback:", error.message);
+        const fallbackRes = await buildQuery(true);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
     }
 
-    const { data, error } = await query;
     if (error) throw new Error(parseSupabaseError(error, "Failed to fetch products"));
     const products = (data || []).map(p => mapFromSupabase('products', p));
+    if (sortBy === 'partNo' || sortBy === 'description' || sortBy === 'hsnCode') {
+        products.sort((a: any, b: any) => {
+            const valA = String(a[sortBy] || '').toLowerCase();
+            const valB = String(b[sortBy] || '').toLowerCase();
+            return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+        });
+    }
     products.forEach(p => cacheProductLocally(p, false));
     return { products, lastVisibleDoc: offset + products.length };
 }
@@ -1243,7 +1290,9 @@ export async function updateQuotationField(id: number, fields: {
 }): Promise<void> {
     if (!supabase || !id) return;
     try {
-        const payload: any = {};
+        const payload: any = {
+            updated_at: new Date().toISOString()
+        };
         if (fields.status !== undefined) payload.status = fields.status;
         if (fields.comments !== undefined) payload.comments = fields.comments;
         if (fields.salesPersonId !== undefined) {

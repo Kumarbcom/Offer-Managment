@@ -99,6 +99,7 @@ export interface Quotation {
   commentsList?: { id: string, userName: string, text: string, timestamp: string }[];
   details: QuotationItem[];
   gstAdded: boolean;
+  updatedAt?: string;
   revisionNumber?: number;
   initialSnapshot?: { quotationDate?: string; details: QuotationItem[]; otherTerms?: string; paymentTerms?: PaymentTerm; gstAdded?: boolean; };
 }
