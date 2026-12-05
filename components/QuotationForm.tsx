@@ -1287,8 +1287,12 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
         return { ...prev, details: [...prev.details, ...newRows] };
     });
   };
-  const handleRemoveItem = (index: number) => { setFormData(prev => prev && prev.details.length > 1 ? { ...prev, details: prev.details.filter((_, i) => i !== index) } : prev); };
+  const handleRemoveItem = (index: number) => {
+    isDirtyRef.current = true;
+    setFormData(prev => prev && prev.details.length > 1 ? { ...prev, details: prev.details.filter((_, i) => i !== index) } : prev);
+  };
   const handleInsertItem = (index: number) => {
+    isDirtyRef.current = true;
     setFormData(prev => {
         if (!prev) return null;
         const newDetails = [...prev.details];
@@ -1435,18 +1439,32 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       let quotationToSave = { ...formData };
 
       // Automatic Amendment Detection on Save:
-      // When saving an existing quotation (id > 0), if prices, discounts, or items changed compared to original loaded quotation:
+      // When saving an existing quotation (id > 0), if prices, discounts, quantities, items, or terms changed compared to original loaded quotation:
+      const stripMetaFromDetails = (dets: QuotationItem[]) =>
+          (dets || []).map((d: any) => {
+              const { _rev, _initialSnapshot, ...clean } = d || {};
+              return clean;
+          });
+
       const orig = originalQuotationOnLoadRef.current;
       if (!isNew && orig && orig.details && orig.details.length > 0) {
           const hasPriceOrDetailChange = (() => {
               if (orig.details.length !== quotationToSave.details.length) return true;
+              if (orig.quotationDate !== quotationToSave.quotationDate) return true;
+              if ((orig.otherTerms || '') !== (quotationToSave.otherTerms || '')) return true;
+              if ((orig.paymentTerms || '') !== (quotationToSave.paymentTerms || '')) return true;
+              if (Boolean(orig.gstAdded) !== Boolean(quotationToSave.gstAdded)) return true;
               for (let i = 0; i < quotationToSave.details.length; i++) {
                   const curr = quotationToSave.details[i];
                   const old = orig.details[i];
                   if (!old) return true;
                   if (curr.partNo !== old.partNo) return true;
+                  if ((Number(curr.moq) || 0) !== (Number(old.moq) || 0)) return true;
+                  if ((Number(curr.req) || 0) !== (Number(old.req) || 0)) return true;
                   if (Math.abs((Number(curr.price) || 0) - (Number(old.price) || 0)) > 0.01) return true;
                   if (Math.abs((Number(curr.discount) || 0) - (Number(old.discount) || 0)) > 0.01) return true;
+                  if ((curr.stockStatus || '') !== (old.stockStatus || '')) return true;
+                  if (Boolean(curr.airFreight) !== Boolean(old.airFreight)) return true;
               }
               return false;
           })();
@@ -1455,7 +1473,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
               if (!quotationToSave.initialSnapshot) {
                   quotationToSave.initialSnapshot = orig.initialSnapshot || {
                       quotationDate: orig.quotationDate,
-                      details: JSON.parse(JSON.stringify(orig.details)),
+                      details: stripMetaFromDetails(JSON.parse(JSON.stringify(orig.details))),
                       otherTerms: orig.otherTerms,
                       paymentTerms: orig.paymentTerms,
                       gstAdded: orig.gstAdded
@@ -1475,7 +1493,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
           if (orig && orig.details && orig.details.length > 0) {
               quotationToSave.initialSnapshot = orig.initialSnapshot || {
                   quotationDate: orig.quotationDate,
-                  details: JSON.parse(JSON.stringify(orig.details)),
+                  details: stripMetaFromDetails(JSON.parse(JSON.stringify(orig.details))),
                   otherTerms: orig.otherTerms,
                   paymentTerms: orig.paymentTerms,
                   gstAdded: orig.gstAdded
@@ -1505,8 +1523,8 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       
       await setQuotations(prev => {
           const currentQuotations = prev || [];
-          if (isNew) {
-              return [...currentQuotations, savedQuotation];
+          if (isNew || !currentQuotations.some(q => q.id === savedQuotation.id)) {
+              return [savedQuotation, ...currentQuotations];
           }
           return currentQuotations.map(q => q.id === savedQuotation.id ? savedQuotation : q);
       });
@@ -2324,7 +2342,10 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                    {/* GST Added Toggle */}
                    <button
                        type="button"
-                       onClick={() => setFormData(prev => prev ? { ...prev, gstAdded: !prev.gstAdded } : null)}
+                       onClick={() => {
+                           isDirtyRef.current = true;
+                           setFormData(prev => prev ? { ...prev, gstAdded: !prev.gstAdded } : null);
+                       }}
                        className={`flex items-center gap-1.5 border shadow-xs rounded-md px-2.5 py-1 text-xs font-bold transition-all transform active:scale-95 ${
                            formData?.gstAdded 
                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-emerald-950/20' 
@@ -2345,7 +2366,12 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                    {/* Close Button */}
                    <button 
                        type="button"
-                       onClick={() => setView('quotations')} 
+                       onClick={() => {
+                           if (isDirtyRef.current && !isReadOnly) {
+                               if (!window.confirm("You have unsaved changes. Close without saving?")) return;
+                           }
+                           setView('quotations');
+                       }} 
                        className="bg-rose-600 hover:bg-rose-700 text-white border border-rose-500 rounded-md h-7 px-3 flex items-center justify-center font-bold text-xs shadow-sm transition-colors" 
                        title="Close and return to Quotations"
                    >
