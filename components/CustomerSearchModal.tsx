@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import type { Customer, SalesPerson } from '../types';
+import type { Customer, SalesPerson, User } from '../types';
 import { useDebounce } from '../hooks/useDebounce';
 import { searchCustomers, customerCache } from '../supabase';
 
@@ -9,6 +9,7 @@ interface CustomerSearchModalProps {
   onSelect: (customer: Customer) => void;
   customers?: Customer[];
   salesPersons?: SalesPerson[];
+  currentUser?: User;
 }
 
 export const CustomerSearchModal: React.FC<CustomerSearchModalProps> = ({
@@ -17,10 +18,26 @@ export const CustomerSearchModal: React.FC<CustomerSearchModalProps> = ({
   onSelect,
   customers = [],
   salesPersons = [],
+  currentUser,
 }) => {
+  const isSalesPerson = currentUser?.role === 'Sales Person';
+  const loggedInSalesPersonId = useMemo(() => {
+    if (!isSalesPerson || !salesPersons) return undefined;
+    const cleanName = (currentUser.name || '').trim().toLowerCase();
+    return salesPersons.find(sp => sp.name.trim().toLowerCase() === cleanName)?.id;
+  }, [isSalesPerson, salesPersons, currentUser?.name]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
-  const [selectedSalesPersonId, setSelectedSalesPersonId] = useState<string>('all');
+  const [selectedSalesPersonId, setSelectedSalesPersonId] = useState<string>(
+    isSalesPerson ? String(loggedInSalesPersonId ?? -1) : 'all'
+  );
+
+  useEffect(() => {
+    if (isSalesPerson) {
+      setSelectedSalesPersonId(String(loggedInSalesPersonId ?? -1));
+    }
+  }, [isSalesPerson, loggedInSalesPersonId]);
   const [searchResults, setSearchResults] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
@@ -99,7 +116,7 @@ export const CustomerSearchModal: React.FC<CustomerSearchModalProps> = ({
   const handleClear = () => {
     setSearchTerm('');
     setSelectedCity('');
-    setSelectedSalesPersonId('all');
+    setSelectedSalesPersonId(isSalesPerson ? String(loggedInSalesPersonId ?? -1) : 'all');
   };
 
   const getSalesPersonName = (spId: number | null | undefined) => {
@@ -169,12 +186,16 @@ export const CustomerSearchModal: React.FC<CustomerSearchModalProps> = ({
               </label>
               <select
                 id="spFilter"
-                value={selectedSalesPersonId}
-                onChange={e => setSelectedSalesPersonId(e.target.value)}
-                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-md shadow-xs focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 bg-white text-slate-800"
+                value={isSalesPerson ? String(loggedInSalesPersonId ?? -1) : selectedSalesPersonId}
+                onChange={e => {
+                  if (isSalesPerson) return;
+                  setSelectedSalesPersonId(e.target.value);
+                }}
+                disabled={isSalesPerson}
+                className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-md shadow-xs focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 bg-white text-slate-800 disabled:bg-slate-100 disabled:text-slate-600"
               >
-                <option value="all">All Staff</option>
-                {salesPersons.map(sp => (
+                {!isSalesPerson && <option value="all">All Staff</option>}
+                {(isSalesPerson ? salesPersons.filter(sp => sp.id === loggedInSalesPersonId) : salesPersons).map(sp => (
                   <option key={sp.id} value={sp.id}>{sp.name}</option>
                 ))}
               </select>

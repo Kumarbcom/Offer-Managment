@@ -389,23 +389,39 @@ export const QuotationManager: React.FC<QuotationManagerProps> = ({
     }
   };
 
+  const loggedInSalesPersonId = useMemo(() => {
+    if (userRole !== 'Sales Person' || !salesPersons) return undefined;
+    const cleanName = (currentUser.name || '').trim().toLowerCase();
+    return salesPersons.find(sp => sp.name.trim().toLowerCase() === cleanName)?.id;
+  }, [userRole, salesPersons, currentUser?.name]);
+
+  const roleScopedQuotations = useMemo(() => {
+    if (!quotations) return [];
+    if (userRole === 'Sales Person') {
+      if (loggedInSalesPersonId === undefined) return [];
+      return quotations.filter(q => q.salesPersonId === loggedInSalesPersonId);
+    }
+    if (userRole === 'Customer' && currentUser.customerId !== undefined) {
+      return quotations.filter(q => q.customerId === currentUser.customerId);
+    }
+    return quotations;
+  }, [quotations, userRole, loggedInSalesPersonId, currentUser.customerId]);
+
   // Distinct checklist options for Excel column filters
   const distinctCustomers: ChecklistOption[] = useMemo(() => {
-    if (!quotations) return [];
     const counts = new Map<string, number>();
-    quotations.forEach(q => {
+    roleScopedQuotations.forEach(q => {
       const name = getCustomerName(q.customerId);
       counts.set(name, (counts.get(name) || 0) + 1);
     });
     return Array.from(counts.entries())
       .map(([name, count]) => ({ label: name, value: name, count }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [quotations, customerMap]);
+  }, [roleScopedQuotations, customerMap]);
 
   const distinctStatuses: ChecklistOption[] = useMemo(() => {
-    if (!quotations) return [];
     const counts = new Map<string, number>();
-    quotations.forEach(q => {
+    roleScopedQuotations.forEach(q => {
       counts.set(q.status, (counts.get(q.status) || 0) + 1);
     });
     return QUOTATION_STATUSES.map(s => ({
@@ -413,22 +429,25 @@ export const QuotationManager: React.FC<QuotationManagerProps> = ({
       value: s,
       count: counts.get(s) || 0,
     }));
-  }, [quotations]);
+  }, [roleScopedQuotations]);
 
   const distinctSalesPersons: ChecklistOption[] = useMemo(() => {
-    if (!quotations || !salesPersons) return [];
+    if (!salesPersons) return [];
     const counts = new Map<number, number>();
-    quotations.forEach(q => {
+    roleScopedQuotations.forEach(q => {
       if (q.salesPersonId !== null) {
         counts.set(q.salesPersonId, (counts.get(q.salesPersonId) || 0) + 1);
       }
     });
-    return salesPersons.map(sp => ({
+    const list = userRole === 'Sales Person' && loggedInSalesPersonId !== undefined
+      ? salesPersons.filter(sp => sp.id === loggedInSalesPersonId)
+      : salesPersons;
+    return list.map(sp => ({
       label: sp.name,
       value: sp.id,
       count: counts.get(sp.id) || 0,
     }));
-  }, [quotations, salesPersons]);
+  }, [roleScopedQuotations, salesPersons, userRole, loggedInSalesPersonId]);
 
   // Count active column filters
   const activeFilterCount = useMemo(() => {
@@ -467,10 +486,6 @@ export const QuotationManager: React.FC<QuotationManagerProps> = ({
 
   const filteredAndSortedQuotations = useMemo(() => {
     if (!quotations) return [];
-    let currentSalesPersonId: number | undefined;
-    if (userRole === 'Sales Person') {
-      currentSalesPersonId = salesPersons?.find(sp => sp.name === currentUser.name)?.id;
-    }
     const preFiltered = quotationFilter
       ? quotations.filter(q => {
           const customerMatch = !quotationFilter.customerIds || (q.customerId !== null && quotationFilter.customerIds.includes(q.customerId));
@@ -481,9 +496,9 @@ export const QuotationManager: React.FC<QuotationManagerProps> = ({
 
     return preFiltered
       .filter(q => {
-        // Sales Person restriction
-        if (userRole === 'Sales Person' && currentSalesPersonId !== undefined && !universalSearchTerm) {
-          if (q.salesPersonId !== currentSalesPersonId) return false;
+        // Strict Sales Person restriction (applies even during search)
+        if (userRole === 'Sales Person') {
+          if (loggedInSalesPersonId === undefined || q.salesPersonId !== loggedInSalesPersonId) return false;
         }
         if (userRole === 'Customer' && currentUser.customerId !== undefined) {
           if (q.customerId !== currentUser.customerId) return false;
@@ -802,10 +817,9 @@ export const QuotationManager: React.FC<QuotationManagerProps> = ({
   const statusBreakdown = useMemo(() => {
     let list = quotations || [];
     if (userRole === 'Sales Person') {
-      const currentSalesPersonId = salesPersons?.find(sp => sp.name === currentUser.name)?.id;
-      if (currentSalesPersonId !== undefined) {
-        list = list.filter(q => q.salesPersonId === currentSalesPersonId);
-      }
+      list = loggedInSalesPersonId !== undefined
+        ? list.filter(q => q.salesPersonId === loggedInSalesPersonId)
+        : [];
     }
     if (quotationFilter?.customerIds && quotationFilter.customerIds.length > 0) {
       list = list.filter(q => q.customerId !== null && quotationFilter.customerIds?.includes(q.customerId));

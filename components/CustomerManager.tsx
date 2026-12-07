@@ -105,14 +105,31 @@ let cachedCustomersList: Customer[] = [];
 let cachedCustomersTotalCount = 0;
 
 export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, quotations, onFilterQuotations, currentUser }) => {
-  const [displayedCustomers, setDisplayedCustomers] = useState<Customer[]>(cachedCustomersList);
-  const [isLoading, setIsLoading] = useState(cachedCustomersList.length === 0);
-  const [totalCount, setTotalCount] = useState(cachedCustomersTotalCount);
+  const isSalesPerson = currentUser?.role === 'Sales Person';
+  const loggedInSalesPersonId = useMemo(() => {
+    if (!isSalesPerson || !salesPersons) return undefined;
+    const cleanName = (currentUser.name || '').trim().toLowerCase();
+    return salesPersons.find(sp => sp.name.trim().toLowerCase() === cleanName)?.id;
+  }, [isSalesPerson, salesPersons, currentUser?.name]);
+
+  const effectiveSalesPersonId = isSalesPerson ? (loggedInSalesPersonId ?? -1) : undefined;
+
+  const [displayedCustomers, setDisplayedCustomers] = useState<Customer[]>(isSalesPerson ? [] : cachedCustomersList);
+  const [isLoading, setIsLoading] = useState(isSalesPerson ? true : cachedCustomersList.length === 0);
+  const [totalCount, setTotalCount] = useState(isSalesPerson ? 0 : cachedCustomersTotalCount);
   const [currentPage, setCurrentPage] = useState(1);
   
   const [searchTerm, setSearchTerm] = useState('');
   const [searchCity, setSearchCity] = useState('');
-  const [selectedSalesPersonId, setSelectedSalesPersonId] = useState<'all' | number>('all');
+  const [selectedSalesPersonId, setSelectedSalesPersonId] = useState<'all' | number>(
+    isSalesPerson && loggedInSalesPersonId !== undefined ? loggedInSalesPersonId : 'all'
+  );
+
+  useEffect(() => {
+    if (isSalesPerson && loggedInSalesPersonId !== undefined) {
+      setSelectedSalesPersonId(loggedInSalesPersonId);
+    }
+  }, [isSalesPerson, loggedInSalesPersonId]);
   const [sortBy, setSortBy] = useState<SortByType>('id');
   const [sortOrder, setSortOrder] = useState<SortOrderType>('asc');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -143,6 +160,9 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
   const fetchCustomers = useCallback(async (page: number, showLoading = true) => {
     if (showLoading) setIsLoading(true);
     try {
+        const spFilter = isSalesPerson
+            ? (loggedInSalesPersonId ?? -1)
+            : (selectedSalesPersonId === 'all' ? undefined : selectedSalesPersonId);
         const offset = (page - 1) * PAGE_LIMIT;
         const result = await getCustomersPaginated({
             pageLimit: PAGE_LIMIT,
@@ -152,13 +172,13 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
             filters: { 
                 name: debouncedSearchTerm, 
                 city: debouncedSearchCity,
-                salesPersonId: selectedSalesPersonId === 'all' ? undefined : selectedSalesPersonId
+                salesPersonId: spFilter
             }
         });
         setDisplayedCustomers(result.customers);
         setTotalCount(result.count);
-        // Cache default page 1 results for instant tab switches
-        if (page === 1 && !debouncedSearchTerm && !debouncedSearchCity && selectedSalesPersonId === 'all') {
+        // Cache default page 1 results for instant tab switches (admin/non-restricted only)
+        if (!isSalesPerson && page === 1 && !debouncedSearchTerm && !debouncedSearchCity && selectedSalesPersonId === 'all') {
             cachedCustomersList = result.customers;
             cachedCustomersTotalCount = result.count;
         }
@@ -167,7 +187,7 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
     } finally {
         setIsLoading(false);
     }
-  }, [sortBy, sortOrder, debouncedSearchTerm, debouncedSearchCity, selectedSalesPersonId]);
+  }, [sortBy, sortOrder, debouncedSearchTerm, debouncedSearchCity, selectedSalesPersonId, isSalesPerson, loggedInSalesPersonId]);
   
   const isInitialMount = useRef(true);
 
@@ -176,13 +196,13 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
     if (isInitialMount.current) {
       isInitialMount.current = false;
       // If we already have cached customers and no filters, revalidate quietly in background (no spinner)
-      const hasInitialCache = cachedCustomersList.length > 0 && !debouncedSearchTerm && !debouncedSearchCity && selectedSalesPersonId === 'all';
+      const hasInitialCache = !isSalesPerson && cachedCustomersList.length > 0 && !debouncedSearchTerm && !debouncedSearchCity && selectedSalesPersonId === 'all';
       fetchCustomers(1, !hasInitialCache);
       return;
     }
     setCurrentPage(1);
     fetchCustomers(1, true);
-  }, [debouncedSearchTerm, debouncedSearchCity, sortBy, sortOrder, selectedSalesPersonId]);
+  }, [debouncedSearchTerm, debouncedSearchCity, sortBy, sortOrder, selectedSalesPersonId, isSalesPerson, loggedInSalesPersonId]);
 
   // Triggered only when pagination page changes
   const prevPageRef = useRef(1);
@@ -210,7 +230,11 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
 
     if (!quotations) return initialStats;
 
-    return quotations.reduce((stats, q) => {
+    const relevantQuotations = isSalesPerson
+      ? quotations.filter(q => effectiveSalesPersonId !== undefined && q.salesPersonId === effectiveSalesPersonId)
+      : quotations;
+
+    return relevantQuotations.reduce((stats, q) => {
       const value = calculateTotalAmount(q);
       stats.total.count++;
       stats.total.value += value;
@@ -313,8 +337,11 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
       setUploadProgress(`Exporting total customer master... Fetching all ${totalCount || ''} customers from database...`);
       try {
           const allCustomers = await fetchAllCustomersForExport();
+          const filteredCustomers = isSalesPerson
+              ? allCustomers.filter(c => effectiveSalesPersonId !== undefined && c.salesPersonId === effectiveSalesPersonId)
+              : allCustomers;
           exportCustomersToExcel(
-              allCustomers,
+              filteredCustomers,
               `Customer_Master_Total_${new Date().toISOString().split('T')[0]}.xlsx`
           );
       } catch (error) {
@@ -714,12 +741,16 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
                 <label htmlFor="salesPersonFilter" className="block text-xs font-semibold text-slate-700">Filter by Sales Person</label>
                 <select 
                     id="salesPersonFilter" 
-                    value={selectedSalesPersonId} 
-                    onChange={e => setSelectedSalesPersonId(e.target.value === 'all' ? 'all' : Number(e.target.value))} 
-                    className="mt-1 block w-full px-3 py-2 border border-slate-200/90 rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-xs bg-white text-slate-900"
+                    value={isSalesPerson && loggedInSalesPersonId !== undefined ? loggedInSalesPersonId : selectedSalesPersonId} 
+                    onChange={e => {
+                        if (isSalesPerson) return;
+                        setSelectedSalesPersonId(e.target.value === 'all' ? 'all' : Number(e.target.value));
+                    }} 
+                    disabled={isSalesPerson}
+                    className="mt-1 block w-full px-3 py-2 border border-slate-200/90 rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-xs bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
                 >
-                    <option value="all">All Sales Persons</option>
-                    {salesPersons?.map(sp => (
+                    {!isSalesPerson && <option value="all">All Sales Persons</option>}
+                    {(isSalesPerson ? salesPersons?.filter(sp => sp.id === loggedInSalesPersonId) : salesPersons)?.map(sp => (
                         <option key={sp.id} value={sp.id}>{sp.name}</option>
                     ))}
                 </select>
@@ -776,7 +807,7 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ salesPersons, 
                                 </td>
                                 <td className="px-3 py-2.5 text-sm text-slate-800 align-top min-w-[280px]">
                                     {(() => {
-                                        const customerQuotes = quotations?.filter(q => q.customerId === customer.id) || [];
+                                        const customerQuotes = quotations?.filter(q => q.customerId === customer.id && (!isSalesPerson || q.salesPersonId === effectiveSalesPersonId)) || [];
                                         if (customerQuotes.length === 0) {
                                             return <span className="text-xs text-slate-400 italic">No quotations</span>;
                                         }

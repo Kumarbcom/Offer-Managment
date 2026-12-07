@@ -260,11 +260,22 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   }, [customers]);
 
   // Fast in-memory customer filtering (0ms!)
+  const loggedInSalesPersonId = useMemo(() => {
+    if (currentUser?.role !== 'Sales Person' || !salesPersons) return undefined;
+    const cleanName = (currentUser.name || '').trim().toLowerCase();
+    return salesPersons.find(sp => sp.name.trim().toLowerCase() === cleanName)?.id;
+  }, [currentUser?.role, currentUser?.name, salesPersons]);
+
   const customerList = useMemo(() => {
-    if (customers && customers.length > 0) return customers;
-    if (searchedCustomers.length > 0) return searchedCustomers;
-    return Array.from(customerCache.values());
-  }, [customers, searchedCustomers]);
+    const raw = (customers && customers.length > 0)
+      ? customers
+      : (searchedCustomers.length > 0 ? searchedCustomers : Array.from(customerCache.values()));
+    if (currentUser?.role === 'Sales Person') {
+      if (loggedInSalesPersonId === undefined) return [];
+      return raw.filter(c => c.salesPersonId === loggedInSalesPersonId);
+    }
+    return raw;
+  }, [customers, searchedCustomers, currentUser?.role, loggedInSalesPersonId]);
 
   const displayedCustomers = useMemo(() => {
     if (!customerSearchTerm || !customerSearchTerm.trim()) {
@@ -3073,13 +3084,14 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
         </div>
       )}
 
-      <CustomerAddModal isOpen={isCustomerModalOpen} onClose={() => setIsCustomerModalOpen(false)} onSave={handleSaveCustomer} salesPersons={salesPersons} />
+      <CustomerAddModal isOpen={isCustomerModalOpen} onClose={() => setIsCustomerModalOpen(false)} onSave={handleSaveCustomer} salesPersons={salesPersons} currentUser={currentUser} />
       <CustomerSearchModal 
         isOpen={isCustomerSearchModalOpen} 
         onClose={() => setIsCustomerSearchModalOpen(false)} 
         onSelect={(customer) => handleSelectCustomer(customer)} 
         customers={customers} 
         salesPersons={salesPersons} 
+        currentUser={currentUser}
       />
       <ProductAddModal isOpen={isProductModalOpen} onClose={() => { setIsProductModalOpen(false); setProductToEdit(null); }} onSave={handleSaveProduct} productToEdit={productToEdit} />
       <ProductSearchModal isOpen={isProductSearchModalOpen} onClose={() => setIsProductSearchModalOpen(false)} onSelect={handleAddProductFromSearch} quotationDate={formData?.quotationDate}/>
