@@ -693,6 +693,19 @@ export async function searchCustomers(term: string): Promise<Customer[]> {
     }
 }
 
+export async function fetchFreshCustomerById(id: number): Promise<Customer | null> {
+    if (!supabase || !id) return null;
+    try {
+        const { data, error } = await supabase.from('customers').select('*').eq('id', id).single();
+        if (error || !data) return null;
+        const mapped = mapFromSupabase('customers', data) as Customer;
+        cacheCustomerLocally(mapped);
+        return mapped;
+    } catch {
+        return null;
+    }
+}
+
 export async function getCustomersByIds(ids: number[]) { 
     if (!supabase) return [];
     if (!ids || ids.length === 0) return [];

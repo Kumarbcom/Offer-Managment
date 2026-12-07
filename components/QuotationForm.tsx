@@ -16,7 +16,7 @@ import { calculateTotalAmount } from '../utils/calc';
 import { AIAssistantPanel } from './AIAssistantPanel';
 import { QuotationDiffModal } from './QuotationDiffModal';
 import { useDebounce } from '../hooks/useDebounce';
-import { searchProducts, addProductsBatch, updateProduct, getProductsByIds, getProductsByPartNos, upsertCustomer, updateCustomerSalesPerson, searchCustomers, getCustomersByIds, upsertQuotation, cacheProductLocally, productCacheByPartNo, productCacheById, productSearchCache, customerCache, cacheCustomerLocally, hydrateProductsFromQuotations, fetchSingleQuotation } from '../supabase';
+import { searchProducts, addProductsBatch, updateProduct, getProductsByIds, getProductsByPartNos, upsertCustomer, updateCustomerSalesPerson, searchCustomers, getCustomersByIds, fetchFreshCustomerById, upsertQuotation, cacheProductLocally, productCacheByPartNo, productCacheById, productSearchCache, customerCache, cacheCustomerLocally, hydrateProductsFromQuotations, fetchSingleQuotation } from '../supabase';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
 import { numberToWords } from '../utils/numberToWords';
 import { getPriceForDate, isPriceOlderThanThreshold, isItemPriceOlderThanThreshold, isPriceEntryOlderThanThreshold, parseProductDate, THRESHOLD_DATE_DISPLAY } from '../utils/priceUtils';
@@ -1645,6 +1645,20 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       });
       setSelectedCustomerObj(customer);
       setCustomerSearchTerm('');
+
+      // Always verify latest Customer Master salesPersonId from Supabase so stale cache never assigns old rep
+      if (editingQuotationId === null && userRole !== 'Sales Person' && customer.id > 0) {
+        fetchFreshCustomerById(customer.id).then(freshCust => {
+          if (!freshCust) return;
+          setSelectedCustomerObj(prev => (prev && prev.id === freshCust.id ? freshCust : prev));
+          setFormData(prev => {
+            if (!prev || prev.customerId !== freshCust.id) return prev;
+            const freshSpId = freshCust.salesPersonId ?? null;
+            if (prev.salesPersonId === freshSpId) return prev;
+            return { ...prev, salesPersonId: freshSpId };
+          });
+        }).catch(() => {});
+      }
     }
   }, [isReadOnly, editingQuotationId, userRole, currentUser, salesPersons, quotations]);
 

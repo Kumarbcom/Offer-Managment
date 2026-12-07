@@ -193,6 +193,46 @@ export const useOnlineStorage = <T extends {id?: number | string, name?: string}
                         }
 
                         if (isMounted) setIsLoading(false);
+
+                        // One-time lightweight salesPersonId reconciliation for existing cached quotations
+                        if (typeof window !== 'undefined' && !localStorage.getItem('sp_quotes_sync_2026_12_07')) {
+                            try {
+                                const spMap = new Map<number, number | null>();
+                                let qFrom = 0;
+                                while (true) {
+                                    const { data: spRows } = await supabase.from('quotations')
+                                        .select('id, sales_person_id')
+                                        .range(qFrom, qFrom + 999);
+                                    if (!spRows || spRows.length === 0) break;
+                                    spRows.forEach((r: any) => spMap.set(r.id, r.sales_person_id ?? null));
+                                    if (spRows.length < 1000) break;
+                                    qFrom += 1000;
+                                }
+                                if (spMap.size > 0 && isMounted) {
+                                    setState(prev => {
+                                        if (!prev) return prev;
+                                        let changed = false;
+                                        const updated = prev.map((q: any) => {
+                                            if (q && spMap.has(q.id)) {
+                                                const remoteSp = spMap.get(q.id);
+                                                if (q.salesPersonId !== remoteSp) {
+                                                    changed = true;
+                                                    return { ...q, salesPersonId: remoteSp };
+                                                }
+                                            }
+                                            return q;
+                                        });
+                                        if (changed) {
+                                            memoryCache.set(tableName, updated);
+                                            idbSet(`cache_${tableName}`, updated);
+                                            return updated as T[];
+                                        }
+                                        return prev;
+                                    });
+                                    localStorage.setItem('sp_quotes_sync_2026_12_07', '1');
+                                }
+                            } catch (_) {}
+                        }
                         return; // Finished! Over 99.9% egress saved!
                     }
 
@@ -245,7 +285,8 @@ export const useOnlineStorage = <T extends {id?: number | string, name?: string}
                 // --- CUSTOMERS EGRESS OPTIMIZATION ---
                 if (tableName === 'customers') {
                     const cachedCustomers = (cached as any[]) || [];
-                    if (cachedCustomers.length > 0) {
+                    const needsCustomerSpSync = typeof window !== 'undefined' && !localStorage.getItem('sp_cust_sync_2026_12_07');
+                    if (cachedCustomers.length > 0 && !needsCustomerSpSync) {
                         // Check customer count via HEAD request (0 bytes body payload!)
                         const { count: remoteCount } = await supabase.from('customers').select('id', { count: 'exact', head: true });
                         const maxCachedId = cachedCustomers.reduce((m, c) => Math.max(m, Number(c?.id) || 0), 0);
@@ -269,12 +310,13 @@ export const useOnlineStorage = <T extends {id?: number | string, name?: string}
                         return; // Finished! Zero egress wasted!
                     }
 
-                    // First time loading customers: fetch and cache locally
+                    // First time loading customers or one-time salesPerson sync: fetch and cache locally
                     const data = await get('customers');
                     if (isMounted && data.length > 0) {
                         setState(data as T[]);
                         memoryCache.set('customers', data);
                         idbSet('cache_customers', data);
+                        try { localStorage.setItem('sp_cust_sync_2026_12_07', '1'); } catch (_) {}
                         setIsLoading(false);
                     }
                     return;
