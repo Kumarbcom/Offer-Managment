@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import type { Quotation, QuotationStatus } from '../types';
+import { getPublicAppBaseUrl } from '../constants';
 
 interface CustomerResponsePanelProps {
     quotation: Quotation;
@@ -32,7 +33,7 @@ export const CustomerResponsePanel: React.FC<CustomerResponsePanelProps> = ({
     const [remainingTime, setRemainingTime] = useState<string>('');
 
     const qtnId = quotation.id;
-    const appBaseUrl = window.location.origin + window.location.pathname;
+    const appBaseUrl = `${getPublicAppBaseUrl()}/`;
 
     // Build response URLs
     const makeUrl = (action: string, reason?: string) => {

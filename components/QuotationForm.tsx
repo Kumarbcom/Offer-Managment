@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { Quotation, QuotationItem, Customer, SalesPerson, Product, View, UserRole, PriceEntry, PreparedBy, User, StockItem, PendingSO, PrintImageSize } from '../types';
-import { PAYMENT_TERMS, PREPARED_BY_LIST, PRODUCTS_BRANDS, MODES_OF_ENQUIRY, QUOTATION_STATUSES } from '../constants';
+import { PAYMENT_TERMS, PREPARED_BY_LIST, PRODUCTS_BRANDS, MODES_OF_ENQUIRY, QUOTATION_STATUSES, getPublicAppBaseUrl } from '../constants';
 import { CustomerAddModal } from './CustomerAddModal';
 import { CustomerSearchModal } from './CustomerSearchModal';
 import { ProductAddModal } from './ProductAddModal';
@@ -1584,7 +1584,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
        const sp = salesPersons?.find(s => s.id === saved.salesPersonId);
        if (sp && sp.mobile) {
            const totalValue = calculateTotalAmount(saved);
-           const appUrl = `${window.location.origin}${window.location.pathname}?view_pdf=${saved.id}&format=standard`;
+           const appUrl = `${getPublicAppBaseUrl()}/?view_pdf=${saved.id}&format=standard`;
            
            const qtnNoStr = generateFormattedQuotationNumber(saved, quotations || []);
            const customerName = selectedCustomerObj?.name || 'Customer';

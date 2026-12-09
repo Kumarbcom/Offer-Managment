@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Quotation, Customer, SalesPerson } from '../types';
+import { getPublicAppBaseUrl } from '../constants';
 
 interface QuotationSuccessModalProps {
   isOpen: boolean;
@@ -23,7 +24,7 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
   const [outputType, setOutputType] = useState<'standard' | 'discounted' | 'withAirFreight'>('standard');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const appUrl = typeof window !== 'undefined' && quotation ? `${window.location.origin}${window.location.pathname}?view_pdf=${quotation.id}&format=${outputType}` : '';
+  const appUrl = quotation ? `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=${outputType}` : '';
 
   const handleCopyLink = async () => {
     if (!appUrl) return;
@@ -59,7 +60,7 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
 
   const handleWhatsAppShare = () => {
     // Create view_pdf URL for customer with AirFreight
-    const appUrl = `${window.location.origin}${window.location.pathname}?view_pdf=${quotation.id}&format=withAirFreight`;
+    const appUrl = `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=withAirFreight`;
     
     // Determine Creator Details
     const creator = quotation.preparedBy;

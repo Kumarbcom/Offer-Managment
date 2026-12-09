@@ -7,16 +7,6 @@ import { QuotationPrintViewDiscounted } from './QuotationPrintViewDiscounted';
 import { QuotationPrintViewWithAirFreight } from './QuotationPrintViewWithAirFreight';
 import { QuotationDiffModal } from './QuotationDiffModal';
 import { DEFAULT_LOGO_BASE64 } from '../constants';
-
-import React, { useEffect, useState } from 'react';
-import { supabase } from '../supabaseClient';
-import { mapFromSupabase, getProductsByIds, getProductsByPartNos } from '../supabase';
-import type { Quotation, Customer, SalesPerson, Product } from '../types';
-import { QuotationPrintView } from './QuotationPrintView';
-import { QuotationPrintViewDiscounted } from './QuotationPrintViewDiscounted';
-import { QuotationPrintViewWithAirFreight } from './QuotationPrintViewWithAirFreight';
-import { QuotationDiffModal } from './QuotationDiffModal';
-import { DEFAULT_LOGO_BASE64 } from '../constants';
 import { idbGet } from '../utils/idbStorage';
 
 interface PublicPdfViewerProps {

@@ -3,7 +3,7 @@ import { Quotation, SalesPerson } from '../types';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
 import { calculateTotalAmount, calculateQuotationTotals } from '../utils/calc';
 import { calculateQuotationDiff } from '../utils/quotationDiff';
-import { DEFAULT_LOGO_BASE64 } from '../constants';
+import { DEFAULT_LOGO_BASE64, getPublicAppBaseUrl } from '../constants';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -50,8 +50,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   if (selectedFormat === 'comparison') formatSuffix = '_RevisionComparison';
   const pdfFileName = `${safeCustomerName}_${safeQtnNo}${formatSuffix}.pdf`;
 
-  const appUrl = `${window.location.origin}${window.location.pathname}?view_pdf=${quotation.id}&format=${selectedFormat}`;
-  const comparisonUrl = `${window.location.origin}${window.location.pathname}?view_pdf=${quotation.id}&format=comparison`;
+  const publicBaseUrl = getPublicAppBaseUrl();
+  const appUrl = `${publicBaseUrl}/?view_pdf=${quotation.id}&format=${selectedFormat}`;
+  const comparisonUrl = `${publicBaseUrl}/?view_pdf=${quotation.id}&format=comparison`;
 
   // Determine Creator Details (Kumar, Vandita, etc.)
   const creator = quotation.preparedBy;
