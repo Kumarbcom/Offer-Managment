@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { Quotation, Customer, SalesPerson } from '../types';
 import { getPublicAppBaseUrl } from '../constants';
+import { QuotationEmailDraftBox } from './ShareModal';
 
 interface QuotationSuccessModalProps {
   isOpen: boolean;
   onClose: () => void;
   quotation: Quotation | null;
+  quotations?: Quotation[];
   customer: Customer | null;
   salesPerson: SalesPerson | null;
   onPrint: (type: 'standard' | 'discounted' | 'withAirFreight') => void;
@@ -16,6 +18,7 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
   isOpen,
   onClose,
   quotation,
+  quotations = [],
   customer,
   salesPerson,
   onPrint,
@@ -23,6 +26,13 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
 }) => {
   const [outputType, setOutputType] = useState<'standard' | 'discounted' | 'withAirFreight'>('standard');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [includeComparison, setIncludeComparison] = useState(false);
+
+  const isRevision = Boolean(quotation?.revisionNumber && quotation.revisionNumber > 0) || Boolean(quotation?.initialSnapshot);
+
+  useEffect(() => {
+    setIncludeComparison(isRevision);
+  }, [isRevision, quotation?.id]);
 
   const appUrl = quotation ? `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=${outputType}` : '';
 
@@ -36,7 +46,7 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
       console.error('Copy failed', e);
     }
   };
-  
+
   if (!isOpen || !quotation) return null;
 
   const calculateTotal = (details: any[]) => {
@@ -48,29 +58,27 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
   };
 
   const totalValue = calculateTotal(quotation?.details || []);
-  
+
   const displayDate = () => {
     try {
-        const d = new Date(quotation.quotationDate);
-        return isNaN(d.getTime()) ? new Date().toLocaleDateString() : d.toLocaleDateString();
+      const d = new Date(quotation.quotationDate);
+      return isNaN(d.getTime()) ? new Date().toLocaleDateString() : d.toLocaleDateString();
     } catch (e) {
-        return new Date().toLocaleDateString();
+      return new Date().toLocaleDateString();
     }
   };
 
   const handleWhatsAppShare = () => {
-    // Create view_pdf URL for customer with AirFreight
-    const appUrl = `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=withAirFreight`;
-    
-    // Determine Creator Details
+    const waUrl = `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=withAirFreight`;
+
     const creator = quotation.preparedBy;
     let creatorName = creator;
-    let creatorTitle = 'Sales Co-Ordinator';
-    
+    const creatorTitle = 'Sales Co-Ordinator';
+
     if (creator === 'Kumar') {
-        creatorName = 'Kumar N';
+      creatorName = 'Kumar N';
     } else if (creator === 'Vandita') {
-        creatorName = 'Vandita';
+      creatorName = 'Vandita';
     }
 
     const message = `Dear Sir/Madam,
@@ -81,7 +89,7 @@ We would like to thank you for your query. Here with we are attaching the offer 
 Total Amount is ₹${totalValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
 
 📄 *View Offer Document:*
-${appUrl}
+${waUrl}
 
 Looking forward to your favorable response.
 
@@ -89,25 +97,22 @@ Thanks & Regards,
 ${creatorName}
 ${creatorTitle}
 SIDDHI KABEL CORPORATION PVT LTD`;
-    
-    let phoneStr = quotation.contactNumber || '';
+
+    const phoneStr = quotation.contactNumber || '';
     let phone = phoneStr.replace(/\D/g, '');
     if (phone.length === 10) phone = '91' + phone;
 
     const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-    let url = '';
-    if (isMobile) {
-      url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`;
-    } else {
-      url = phone ? `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}` : `https://web.whatsapp.com/send?text=${encodeURIComponent(message)}`;
-    }
+    const url = isMobile
+      ? (phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`)
+      : (phone ? `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(message)}` : `https://web.whatsapp.com/send?text=${encodeURIComponent(message)}`);
     window.open(url, 'whatsapp_share_tab');
   };
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden transform transition-all scale-100">
-        <div className="bg-green-600 p-4 text-white text-center">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden transform transition-all scale-100 max-h-[92vh] flex flex-col">
+        <div className="bg-green-600 p-4 text-white text-center shrink-0">
           <div className="mx-auto bg-white/20 w-12 h-12 rounded-full flex items-center justify-center mb-2">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
@@ -116,8 +121,8 @@ SIDDHI KABEL CORPORATION PVT LTD`;
           <h2 className="text-xl font-bold">Quotation Created!</h2>
           <p className="text-green-100 text-xs">Successfully saved to system</p>
         </div>
-        
-        <div className="p-5 space-y-4">
+
+        <div className="p-5 space-y-3.5 overflow-y-auto">
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <p className="text-gray-500 text-xs uppercase">Quotation No</p>
@@ -158,8 +163,8 @@ SIDDHI KABEL CORPORATION PVT LTD`;
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2">
-            <button 
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
               onClick={() => onPrint(outputType)}
               className="bg-gray-800 hover:bg-gray-900 text-white font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs"
             >
@@ -168,21 +173,21 @@ SIDDHI KABEL CORPORATION PVT LTD`;
               </svg>
               Print Preview
             </button>
-            
-            <button 
+
+            <button
               onClick={() => onExportExcel(outputType)}
               className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
               Export Excel
             </button>
           </div>
 
-          {/* Share and Copy PDF Link (Available for All, including Office and Customers) */}
+          {/* Copy Link, Ready-to-Send Email Draft, and WhatsApp Share */}
           <div className="space-y-2 pt-1">
-            <button 
+            <button
               type="button"
               onClick={handleCopyLink}
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs shadow-sm"
@@ -194,7 +199,29 @@ SIDDHI KABEL CORPORATION PVT LTD`;
               <span>{copiedLink ? '✓ PDF Link Copied!' : 'Copy PDF Link'}</span>
             </button>
 
-            <button 
+            {isRevision && (
+              <label className="flex items-center gap-2 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-amber-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeComparison}
+                  onChange={e => setIncludeComparison(e.target.checked)}
+                  className="rounded text-indigo-600"
+                />
+                <span>Include Revision Variance Comparison in Email Draft</span>
+              </label>
+            )}
+
+            <QuotationEmailDraftBox
+              quotation={quotation}
+              salesPerson={salesPerson}
+              quotations={quotations}
+              customerName={customer?.name || 'Customer'}
+              selectedFormat={outputType}
+              includeComparison={includeComparison}
+              compact
+            />
+
+            <button
               type="button"
               onClick={handleWhatsAppShare}
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs shadow-sm"
@@ -206,7 +233,7 @@ SIDDHI KABEL CORPORATION PVT LTD`;
             </button>
           </div>
 
-          <button 
+          <button
             onClick={onClose}
             className="w-full py-1 px-4 text-gray-500 text-[11px] font-medium hover:text-gray-800 transition-colors"
           >

@@ -5,6 +5,327 @@ import { calculateTotalAmount, calculateQuotationTotals } from '../utils/calc';
 import { calculateQuotationDiff } from '../utils/quotationDiff';
 import { DEFAULT_LOGO_BASE64, getPublicAppBaseUrl } from '../constants';
 
+export interface QuotationEmailDraftBoxProps {
+  quotation: Quotation;
+  salesPerson: SalesPerson | null;
+  quotations: Quotation[];
+  customerName: string;
+  selectedFormat: 'standard' | 'discounted' | 'withAirFreight' | 'comparison';
+  includeComparison: boolean;
+  compact?: boolean;
+}
+
+export const QuotationEmailDraftBox: React.FC<QuotationEmailDraftBoxProps> = ({
+  quotation,
+  salesPerson,
+  quotations,
+  customerName,
+  selectedFormat,
+  includeComparison,
+  compact = false,
+}) => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
+  const isRevision = Boolean(quotation?.revisionNumber && quotation.revisionNumber > 0) || Boolean(quotation?.initialSnapshot);
+  const diff = calculateQuotationDiff(quotation);
+  const qtnNoStr = generateFormattedQuotationNumber(quotation, quotations);
+  const safeCustomerName = (customerName || 'Customer').replace(/\s+/g, '_');
+  const safeQtnNo = qtnNoStr.replace(/\//g, '-');
+  let formatSuffix = '';
+  if (selectedFormat === 'discounted') formatSuffix = '_Discounted';
+  if (selectedFormat === 'withAirFreight') formatSuffix = '_AirFreight';
+  if (selectedFormat === 'comparison') formatSuffix = '_RevisionComparison';
+  const pdfFileName = `${safeCustomerName}_${safeQtnNo}${formatSuffix}.pdf`;
+
+  const publicBaseUrl = getPublicAppBaseUrl();
+  const appUrl = `${publicBaseUrl}/?view_pdf=${quotation.id}&format=${selectedFormat}`;
+  const comparisonUrl = `${publicBaseUrl}/?view_pdf=${quotation.id}&format=comparison`;
+
+  const creator = quotation.preparedBy;
+  let creatorName = creator || 'Sales Co-Ordinator';
+  let creatorTitle = 'Sales Co-Ordinator';
+  let creatorPhone = '9620000947 / 9886058511';
+  let creatorEmail = 'sales@siddhikabel.com';
+
+  if (creator === 'Kumar') {
+    creatorName = 'Kumar N';
+    creatorTitle = 'Sales Co-Ordinator';
+    creatorPhone = '9620000947 / 9886058511';
+  } else if (creator === 'Vandita') {
+    creatorName = 'Vandita';
+    creatorTitle = 'Sales Co-Ordinator';
+    creatorPhone = '7829111594';
+  } else if (salesPerson) {
+    creatorName = salesPerson.name;
+    creatorEmail = salesPerson.email || creatorEmail;
+    creatorPhone = salesPerson.mobile || creatorPhone;
+  }
+
+  const spFirstName = creatorName.split(' ')[0];
+  const totals = calculateQuotationTotals(quotation);
+  const totalValue = totals.grandTotal;
+  const totalFormatted = '₹' + totalValue.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  let amountQualifier = '';
+  if (totals.airFreightAmount > 0 && totals.gstAmount > 0) {
+    amountQualifier = ' (Incl. Air Freight & GST)';
+  } else if (totals.gstAmount > 0) {
+    amountQualifier = ' (Incl. 18% GST)';
+  } else if (totals.airFreightAmount > 0) {
+    amountQualifier = ' (Incl. Air Freight)';
+  }
+
+  const formatCurrency = (val: number) => {
+    return '₹' + Math.abs(val).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  };
+
+  const getMailto = (subject: string, bodyText: string) => {
+    return `mailto:sales@siddhikabel.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+  };
+
+  const linkAccepted = getMailto(
+    `Offer Accepted - ${qtnNoStr}`,
+    `Dear ${spFirstName},\n\nThank you for sending the offer.\n\nWe are pleased to inform you that we ACCEPT your offer.\n\nKindly proceed with the order confirmation and share the proforma invoice at your earliest.\n\nBest Regards`
+  );
+  const linkReview = getMailto(
+    `Offer Under Review - ${qtnNoStr}`,
+    `Dear ${spFirstName},\n\nThank you for the offer.\n\nWe are currently reviewing the quotation internally. We will get back to you within 24-48 hours with our decision.\n\nPlease feel free to follow up if you do not hear from us.\n\nBest Regards`
+  );
+  const linkAmend = getMailto(
+    `Amendment Required - ${qtnNoStr}`,
+    `Dear ${spFirstName},\n\nThank you for your offer. We have reviewed the quotation and require the following amendments before we can proceed:\n\n[ ] Price Reduction\n[ ] MOQ Reconsideration\n[ ] Delivery Improvement\n\nKindly send a revised offer at the earliest.\n\nBest Regards`
+  );
+  const linkRejected = getMailto(
+    `Offer Rejected - ${qtnNoStr}`,
+    `Dear ${spFirstName},\n\nThank you for sending the offer. After careful review, we regret to inform you that we are unable to accept the current quotation.\n\nBest Regards`
+  );
+
+  const handleCopy = async () => {
+    if (!contentRef.current) return;
+    try {
+      const html = contentRef.current.innerHTML;
+      let plainText = '';
+      if (isRevision && includeComparison) {
+        plainText = `Dear Sir/Madam,\n\nThank you for your enquiry.\n\nWe are pleased to submit our Amended Offer (Revision ${diff.revisionNumber}) as per our discussion.\n\n• Quotation Ref: ${qtnNoStr}\n• Date: ${quotation.quotationDate}\n• Initial Offer (Rev 0): ${formatCurrency(diff.initialGrandTotal)}\n• Amended Offer (Rev ${diff.revisionNumber}): ${formatCurrency(diff.finalGrandTotal)}\n• Commercial Variance: ${diff.grandTotalDelta < 0 ? '-' : '+'}${formatCurrency(diff.grandTotalDelta)} (${diff.percentageChange > 0 ? '+' : ''}${diff.percentageChange.toFixed(2)}%)\n\n👇 Please Click Below to View & Download Your Quotation:\n${appUrl}\n\n📊 View Revision Variance Comparison Sheet:\n${comparisonUrl}\n\nIn case you need any further assistance please feel free to contact us. We will be more than happy to assist you.\n\nThanking you,\nAssuring you of our best services. We look forward to receiving your valuable orders.\n\nThanks & Regards,\n${creatorName}\n${creatorTitle}\nSIDDHI KABEL CORPORATION PVT LTD\nEmail: ${creatorEmail} | Phone: ${creatorPhone}\nWebsite: www.siddhikabel.com`;
+      } else {
+        plainText = `Dear Sir/Madam,\n\nThank you for your enquiry.\n\nWe are pleased to submit our offer as per your requirement:\n• Quotation Ref: ${qtnNoStr}\n• Date: ${quotation.quotationDate}\n• Quoted Amount${amountQualifier}: ${totalFormatted}\n\n👇 Please Click Below to View & Download Your Quotation:\n${appUrl}\n\nIn case you need any further assistance please feel free to contact us. We will be more than happy to assist you.\n\nThanking you,\nAssuring you of our best services. We look forward to receiving your valuable orders.\n\nThanks & Regards,\n${creatorName}\n${creatorTitle}\nSIDDHI KABEL CORPORATION PVT LTD\nEmail: ${creatorEmail} | Phone: ${creatorPhone}\nWebsite: www.siddhikabel.com`;
+      }
+
+      const clipboardItem = new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plainText], { type: 'text/plain' }),
+      });
+      await navigator.clipboard.write([clipboardItem]);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch (err) {
+      console.error('Failed to copy via ClipboardItem', err);
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(contentRef.current);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.execCommand('copy');
+      selection?.removeAllRanges();
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className={compact ? '' : 'bg-gradient-to-br from-indigo-50 via-white to-indigo-50/40 p-4 rounded-xl border-2 border-indigo-200 shadow-xs space-y-2.5'}>
+        {!compact && (
+          <>
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
+              <span className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                2. Ready-to-Send Email Draft
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Click the button below to copy the complete formal email draft. When pasted into <strong>Gmail</strong> or <strong>Outlook</strong>, it renders beautifully with the quotation link clearly highlighted and directly clickable.
+            </p>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={`w-full rounded-lg font-bold text-white transition-all transform active:scale-[0.99] flex items-center justify-center gap-2 ${
+            compact ? 'py-2 px-4 text-xs shadow-sm' : 'py-3 px-4 font-black text-sm shadow-md'
+          } ${
+            copied
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : compact
+                ? 'bg-sky-600 hover:bg-sky-700'
+                : 'bg-indigo-600 hover:bg-indigo-700 hover:shadow-lg'
+          }`}
+        >
+          {copied ? (
+            <>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+              </svg>
+              <span>{compact ? '✓ Email Draft Copied! Paste in Gmail / Outlook' : '✓ Email Copied! Paste into Gmail / Outlook (Ctrl+V)'}</span>
+            </>
+          ) : (
+            <>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+              </svg>
+              <span>Copy Rich-Text Email Draft</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowPreview(prev => !prev)}
+          className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
+        >
+          <span>{showPreview ? '▲ Hide Email Preview' : '▼ Preview Email Content'}</span>
+        </button>
+        {showPreview && (
+          <div className="mt-2 p-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 space-y-1.5 max-h-40 overflow-y-auto">
+            <p className="text-[11px]"><strong>Subject:</strong> Quotation {qtnNoStr} - Siddhi Kabel Corporation Pvt Ltd</p>
+            <div className="p-2 bg-slate-50 rounded border border-slate-100 text-[10px] font-mono whitespace-pre-line text-slate-600">
+              {`Dear Sir/Madam,\n\nWe are pleased to submit our offer:\n• Quotation Ref: ${qtnNoStr}\n• Quoted Amount${amountQualifier}: ${totalFormatted}\n\n👇 View Quotation: ${appUrl}${isRevision && includeComparison ? `\n📊 Comparison: ${comparisonUrl}` : ''}\n\nThanks & Regards,\n${creatorName} (${creatorTitle})`}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Hidden Container for Copying Full Branded Rich-Text HTML to Clipboard */}
+      <div
+        ref={contentRef}
+        style={{
+          position: 'absolute',
+          left: '-9999px',
+          top: 0,
+          width: '650px',
+          fontFamily: 'Arial, sans-serif',
+          fontSize: '14px',
+          lineHeight: '1.5',
+          color: '#1f2937',
+        }}
+      >
+        <p>Dear Sir/Madam,</p>
+        <p>Thank you for your enquiry.</p>
+        <p>
+          {isRevision && includeComparison
+            ? `We are pleased to submit our Amended Offer (Revision ${diff.revisionNumber}) as per our discussion:`
+            : 'We are pleased to submit our official offer as per your requirement. Please find the quotation summary below:'}
+        </p>
+
+        {isRevision && includeComparison ? (
+          <table cellPadding={6} cellSpacing={0} style={{ width: '100%', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', margin: '12px 0', fontSize: '13px', fontFamily: 'Arial, sans-serif' }}>
+            <tbody>
+              <tr><td style={{ color: '#64748b', width: '160px', fontWeight: 'bold' }}>Quotation Ref:</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>{qtnNoStr}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Quotation Date:</td><td style={{ color: '#0f172a' }}>{quotation.quotationDate}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Customer:</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>{customerName || 'Customer'}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Initial Offer (Rev 0):</td><td style={{ color: '#64748b', fontWeight: 'bold', textDecoration: 'line-through' }}>{formatCurrency(diff.initialGrandTotal)}</td></tr>
+              <tr style={{ backgroundColor: '#eff6ff' }}><td style={{ color: '#1e40af', fontWeight: 'bold' }}>Amended Offer (Rev {diff.revisionNumber}):</td><td style={{ color: '#1e40af', fontWeight: 'bold', fontSize: '15px' }}>{formatCurrency(diff.finalGrandTotal)}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Commercial Variance:</td><td style={{ color: diff.grandTotalDelta <= 0 ? '#166534' : '#b45309', fontWeight: 'bold' }}>{diff.grandTotalDelta < 0 ? '-' : '+'}{formatCurrency(diff.grandTotalDelta)} ({diff.percentageChange > 0 ? '+' : ''}{diff.percentageChange.toFixed(2)}%)</td></tr>
+            </tbody>
+          </table>
+        ) : (
+          <table cellPadding={6} cellSpacing={0} style={{ width: '100%', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', margin: '12px 0', fontSize: '13px', fontFamily: 'Arial, sans-serif' }}>
+            <tbody>
+              <tr><td style={{ color: '#64748b', width: '130px', fontWeight: 'bold' }}>Quotation Ref:</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>{qtnNoStr}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Quotation Date:</td><td style={{ color: '#0f172a' }}>{quotation.quotationDate}</td></tr>
+              <tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Customer:</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>{customerName || 'Customer'}</td></tr>
+              {totals.airFreightAmount > 0 && (<tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>Air Freight:</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>₹{totals.airFreightAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>)}
+              {totals.gstAmount > 0 && (<tr><td style={{ color: '#64748b', fontWeight: 'bold' }}>GST (18%):</td><td style={{ color: '#0f172a', fontWeight: 'bold' }}>₹{totals.gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>)}
+              <tr style={{ backgroundColor: '#eff6ff' }}><td style={{ color: '#1e40af', fontWeight: 'bold' }}>Total Quoted Amount{amountQualifier}:</td><td style={{ color: '#1e40af', fontWeight: 'bold', fontSize: '15px' }}>{totalFormatted}</td></tr>
+            </tbody>
+          </table>
+        )}
+
+        <div style={{ margin: '22px 0 16px 0' }}>
+          <p style={{ margin: '0 0 8px 0', fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>👇 Please Click Below to View &amp; Download Your Quotation:</p>
+          <p style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 'bold' }}>
+            📄 <a href={appUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#0056b3', textDecoration: 'underline', fontWeight: 'bold', fontSize: '15px' }}>View Offer Document ({pdfFileName})</a>
+          </p>
+          {isRevision && includeComparison && (
+            <p style={{ margin: '12px 0 8px 0', fontSize: '14px', fontWeight: 'bold' }}>
+              📊 <a href={comparisonUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline', fontWeight: 'bold', fontSize: '14px' }}>Click Here to View Revision Variance Analysis (Side-by-Side Comparison)</a>
+            </p>
+          )}
+        </div>
+
+        <p>In case you need any further assistance please feel free to contact us. We will be more than happy to assist you.</p>
+        <p>Thanking you,<br />Assuring you of our best services. We look forward to receiving your valuable orders.</p>
+        <br />
+
+        <table cellPadding={0} cellSpacing={0} border={0} style={{ width: '100%', marginBottom: '20px' }}>
+          <tbody>
+            <tr>
+              <td width="90" style={{ verticalAlign: 'top', paddingRight: '15px' }}>
+                <img src={DEFAULT_LOGO_BASE64} width="80" alt="Siddhi Kabel" style={{ display: 'block', maxWidth: '80px', height: 'auto' }} />
+              </td>
+              <td style={{ verticalAlign: 'top', fontFamily: 'Arial, sans-serif', fontSize: '13px', lineHeight: '1.4' }}>
+                <strong style={{ fontSize: '16px', color: '#0f172a' }}>{creatorName}</strong><br />
+                <span style={{ color: '#025aa5', fontWeight: 'bold', fontSize: '12px' }}>{creatorTitle}</span><br />
+                <strong style={{ color: '#334155' }}>Siddhi Kabel Corporation Pvt Ltd</strong><br />
+                <table cellPadding={0} cellSpacing={0} border={0} style={{ marginTop: '5px', fontSize: '12px', color: '#475569' }}>
+                  <tbody>
+                    <tr><td width="20">📧</td><td><a href={`mailto:${creatorEmail}`} style={{ color: '#025aa5', textDecoration: 'none' }}>{creatorEmail}</a></td></tr>
+                    <tr><td>📞</td><td>{creatorPhone}</td></tr>
+                    <tr><td style={{ verticalAlign: 'top' }}>📍</td><td>#3, 1st Main, 1st Block, BSK 3rd Stage, Bangalore – 560 085</td></tr>
+                    <tr><td>🌐</td><td><a href="http://www.siddhikabel.com" style={{ color: '#025aa5', textDecoration: 'none' }}>www.siddhikabel.com</a></td></tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table cellPadding={0} cellSpacing={0} border={0} style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+          <tbody>
+            <tr>
+              <td style={{ padding: '15px', backgroundColor: '#ffffff' }}>
+                <p style={{ fontWeight: 'bold', color: '#94a3b8', fontSize: '12px', marginTop: 0, marginBottom: '15px', textTransform: 'uppercase', letterSpacing: '1px' }}>PLEASE RESPOND TO THIS OFFER</p>
+                <table cellPadding={0} cellSpacing={0} border={0} style={{ width: '100%', tableLayout: 'fixed' }}>
+                  <tbody>
+                    <tr>
+                      <td align="center" style={{ width: '25%', padding: '0 5px' }}><a href={linkAccepted} style={{ display: 'block', backgroundColor: '#1e7e34', color: '#ffffff', textDecoration: 'none', padding: '8px 4px', borderRadius: '4px', fontWeight: 'bold', fontSize: '13px', textAlign: 'center' }}>✓ Accepted</a><p style={{ margin: '4px 0 0 0', fontSize: '10px', color: '#94a3b8', textAlign: 'center' }}>Confirm &amp; proceed</p></td>
+                      <td align="center" style={{ width: '25%', padding: '0 5px' }}><a href={linkReview} style={{ display: 'block', backgroundColor: '#0062cc', color: '#ffffff', textDecoration: 'none', padding: '8px 4px', borderRadius: '4px', fontWeight: 'bold', fontSize: '13px', textAlign: 'center' }}>🔍 Review</a><p style={{ margin: '4px 0 0 0', fontSize: '10px', color: '#94a3b8', textAlign: 'center' }}>Reply in 24–48h</p></td>
+                      <td align="center" style={{ width: '25%', padding: '0 5px' }}><a href={linkAmend} style={{ display: 'block', backgroundColor: '#d39e00', color: '#ffffff', textDecoration: 'none', padding: '8px 4px', borderRadius: '4px', fontWeight: 'bold', fontSize: '13px', textAlign: 'center' }}>✎ Amend</a><p style={{ margin: '4px 0 0 0', fontSize: '10px', color: '#94a3b8', textAlign: 'center' }}>Price/MOQ/Delivery</p></td>
+                      <td align="center" style={{ width: '25%', padding: '0 5px' }}><a href={linkRejected} style={{ display: 'block', backgroundColor: '#c82333', color: '#ffffff', textDecoration: 'none', padding: '8px 4px', borderRadius: '4px', fontWeight: 'bold', fontSize: '13px', textAlign: 'center' }}>✕ Rejected</a><p style={{ margin: '4px 0 0 0', fontSize: '10px', color: '#94a3b8', textAlign: 'center' }}>Decline with reason</p></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style={{ backgroundColor: '#0056b3', padding: '8px 15px' }}>
+                <table cellPadding={0} cellSpacing={0} border={0} style={{ width: '100%' }}>
+                  <tbody>
+                    <tr>
+                      <td align="left" style={{ color: '#ffffff', fontSize: '11px', fontFamily: 'Arial, sans-serif' }}>Siddhi Kabel Corporation Pvt Ltd · Bangalore</td>
+                      <td align="right" style={{ fontSize: '11px', fontFamily: 'Arial, sans-serif' }}><a href="http://www.siddhikabel.com" style={{ color: '#93c5fd', textDecoration: 'none' }}>siddhikabel.com</a></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;

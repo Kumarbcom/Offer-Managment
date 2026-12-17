@@ -3232,6 +3232,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
          isOpen={!!successModalData} 
          onClose={() => setSuccessModalData(null)} 
          quotation={successModalData} 
+         quotations={quotations || []}
          customer={selectedCustomerObj}
          salesPerson={salesPersons.find(sp => sp.id === successModalData?.salesPersonId) || null}
          onPrint={(type) => { setSuccessModalData(null); handlePreview(type); }}
