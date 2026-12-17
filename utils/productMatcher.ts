@@ -151,7 +151,7 @@ export function extractTechSpecs(rawText: string) {
     if (isPair) {
       specSizePattern = `${cores}\\s*(?:[Pp]\\s*[xX×]?|[xX×]\\s*2\\s*[xX×])\\s*${csEscaped}`;
     } else {
-      specSizePattern = `${cores}\\s*[GgXx×]\\s*${csEscaped}(?:\\D|$)`;
+      specSizePattern = `${cores}\\s*[GgXx×]\\s*${csEscaped}(?:\\.0+)?(?:[^0-9.]|$)`;
     }
   }
 
@@ -330,10 +330,10 @@ function doesProductMatchSizeSpec(productDesc: string, cores?: string, crossSect
   const upper = foldUmlauts(productDesc).toUpperCase().replace(/,/g, '.');
   const csEsc = crossSection.replace('.', '\\.');
   if (isPair) {
-    const rx = new RegExp(`\\b${cores}\\s*(?:P\\s*[X×]?|X\\s*2\\s*X)\\s*${csEsc}(?:[^0-9.]|$)`, 'i');
+    const rx = new RegExp(`\\b${cores}\\s*(?:P\\s*[X×]?|X\\s*2\\s*X)\\s*${csEsc}(?:\\.0+)?(?:[^0-9.]|$)`, 'i');
     return rx.test(upper);
   }
-  const rx = new RegExp(`\\b${cores}\\s*[GX×]\\s*${csEsc}(?:[^0-9.]|$)`, 'i');
+  const rx = new RegExp(`\\b${cores}\\s*[GX×]\\s*${csEsc}(?:\\.0+)?(?:[^0-9.]|$)`, 'i');
   return rx.test(upper);
 }
 
@@ -405,51 +405,66 @@ function scoreLocalCandidates(
     .map(w => w.trim())
     .filter(w => w.length >= 2 && !noiseWords.has(w.toLowerCase()));
 
-  const scored: CandidateMatch[] = candidates.map(p => {
+  const scoredWithMeta = candidates.map(p => {
     const pNoUpper = (p.partNo || '').trim().toUpperCase();
     const descFolded = foldUmlauts(p.description || '').toUpperCase();
     const descNorm = descFolded.replace(/,/g, '.');
     let score = 0;
+    let partTier = 0; // 3 = exact/U100/00-exact, 2 = prefix, 1 = substring/token, 0 = none
     const reasons: string[] = [];
 
     // 1. Part Number Matching (incl. 00-prefix and 45/46 U100 priority)
     if (queryUpper) {
       if (is4546 && !hasExplicitLengthSuffix && pNoUpper === `${queryUpper}U100`) {
-        score += 100;
+        score += 120;
+        partTier = 3;
         reasons.push(`45/46 Series → Prioritized U100 (${p.partNo})`);
       } else if (pNoUpper === queryUpper) {
         if (hasU100ExactVariant) {
           score += 75;
+          partTier = 2;
           reasons.push(`Base code match (U100 variant preferred for 45/46)`);
         } else {
-          score += 98;
+          score += 120;
+          partTier = 3;
           reasons.push(`Exact Part No match (${p.partNo})`);
         }
       } else if (partExpansion.isShortCode && pNoUpper === queryPadded00) {
-        score += 97;
+        score += 118;
+        partTier = 3;
         reasons.push(`Short Part No (<5 chars) + "00" prefix exact match (${p.partNo})`);
       } else if (partExpansion.isShortCode && pNoUpper.startsWith(queryPadded00)) {
-        score += 82;
+        score += 86;
+        partTier = 2;
         reasons.push(`Short Part No (<5 chars) + "00" prefix (${p.partNo})`);
       } else if (is4546 && pNoUpper.startsWith(queryUpper) && pNoUpper.endsWith('U100')) {
-        score += 86;
+        score += 90;
+        partTier = 2;
         reasons.push(`45/46 incomplete Part No + U100 priority`);
       } else if (pNoUpper.startsWith(queryUpper)) {
-        score += 72;
+        score += 76;
+        partTier = 2;
         reasons.push(`Incomplete Part No prefix "${queryUpper}"`);
       } else if (queryUpper.length >= 4 && pNoUpper.includes(queryUpper)) {
-        score += 62;
+        score += 66;
+        partTier = 1;
         reasons.push(`Incomplete Part No contains "${queryUpper}"`);
       } else if (is4546 && pNoUpper.endsWith('U100') && parsed.partNoTokens.some(t => pNoUpper.startsWith(t.toUpperCase()))) {
-        score += 68;
+        score += 72;
+        partTier = 1;
         reasons.push(`45/46 U100 variant`);
       }
     }
 
-    // Penalize non-U100 variants of 45/46 if user didn't explicitly request U300/U500
-    if (is4546 && !hasExplicitLengthSuffix && pNoUpper.startsWith(queryUpper) && !pNoUpper.endsWith('U100')) {
-      score -= 18;
-      reasons.push(`Non-U100 pack variant (lower priority)`);
+    // Prefer U100 over U300/U500 for ALL 45/46 products (even on description-only searches like "70 SQ MM SINGLE CORE RED")
+    if ((pNoUpper.startsWith('45') || pNoUpper.startsWith('46')) && !hasExplicitLengthSuffix) {
+      if (pNoUpper.endsWith('U100')) {
+        score += 12;
+        if (!reasons.some(r => r.includes('U100'))) reasons.push('45/46 Series → U100 priority');
+      } else if (/U\d{3}$/.test(pNoUpper)) {
+        score -= 18;
+        reasons.push('Non-U100 pack variant (lower priority)');
+      }
     }
 
     // 2. Technical Spec (Core count & cross-section) matching
@@ -546,30 +561,36 @@ function scoreLocalCandidates(
     }
     score += Math.round(fuseSim * 0.2);
 
-    const confidence = Math.max(5, Math.min(100, score));
+    // If user supplied a specific Part No, a candidate with a completely different Part No MUST NOT reach 100% or outrank a Part No match
+    const maxAllowed = (queryUpper && partTier === 0) ? 78 : 100;
+    const confidence = Math.max(5, Math.min(maxAllowed, score));
     const confidenceLevel: 'High' | 'Medium' | 'Low' =
       confidence >= 80 ? 'High' : (confidence >= 50 ? 'Medium' : 'Low');
 
     return {
-      product: p,
-      confidence,
-      confidenceLevel,
-      matchReasons: reasons.length > 0 ? Array.from(new Set(reasons)) : ['Local catalog keyword match']
+      partTier,
+      rawScore: score,
+      candidate: {
+        product: p,
+        confidence,
+        confidenceLevel,
+        matchReasons: reasons.length > 0 ? Array.from(new Set(reasons)) : ['Local catalog keyword match']
+      } as CandidateMatch
     };
   });
 
-  scored.sort((a, b) => {
-    if (b.confidence !== a.confidence) return b.confidence - a.confidence;
-    // Tie-breaker: prefer 45/46 U100
-    if (is4546) {
-      const aU = (a.product.partNo || '').toUpperCase().endsWith('U100') ? 1 : 0;
-      const bU = (b.product.partNo || '').toUpperCase().endsWith('U100') ? 1 : 0;
-      if (aU !== bU) return bU - aU;
-    }
-    return (a.product.partNo || '').localeCompare(b.product.partNo || '');
+  scoredWithMeta.sort((a, b) => {
+    if (b.partTier !== a.partTier) return b.partTier - a.partTier;
+    if (b.candidate.confidence !== a.candidate.confidence) return b.candidate.confidence - a.candidate.confidence;
+    if (b.rawScore !== a.rawScore) return b.rawScore - a.rawScore;
+    // Tie-breaker: prefer 45/46 U100 (or standard non-HFFR U100)
+    const aU = (a.candidate.product.partNo || '').toUpperCase().endsWith('U100') ? 1 : 0;
+    const bU = (b.candidate.product.partNo || '').toUpperCase().endsWith('U100') ? 1 : 0;
+    if (aU !== bU) return bU - aU;
+    return (a.candidate.product.partNo || '').localeCompare(b.candidate.product.partNo || '');
   });
 
-  return { scored: scored.slice(0, 12), shieldedFallbackNote };
+  return { scored: scoredWithMeta.slice(0, 12).map(m => m.candidate), shieldedFallbackNote };
 }
 
 function evaluateResolution(

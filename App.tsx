@@ -22,7 +22,6 @@ const CustomerLoginManager = React.lazy(() => import('./components/CustomerLogin
 const CalendarView = React.lazy(() => import('./components/CalendarView').then(m => ({ default: m.CalendarView })));
 const UserManual = React.lazy(() => import('./components/UserManual').then(m => ({ default: m.UserManual })));
 const StorageManager = React.lazy(() => import('./components/StorageManager').then(m => ({ default: m.StorageManager })));
-const AIAssistantPanel = React.lazy(() => import('./components/AIAssistantPanel').then(m => ({ default: m.AIAssistantPanel })));
 
 const ViewLoadingFallback = () => (
   <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh] p-8 text-center animate-pulse">
@@ -51,7 +50,6 @@ export const App = () => {
   const [isPasswordChangeRequired, setIsPasswordChangeRequired] = useState(false);
   const [quotationFilter, setQuotationFilter] = useState<{ customerIds?: number[], status?: QuotationStatus } | null>(null);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
-  const [isGlobalAIPanelOpen, setIsGlobalAIPanelOpen] = useState(false);
   const [pendingAIAction, setPendingAIAction] = useState<{
     nonce: number;
     type: 'prepare' | 'update';
@@ -428,16 +426,6 @@ export const App = () => {
 
           {/* Right: Actions & Profile */}
           <div className="flex items-center gap-4 shrink-0">
-            {currentUser.role !== 'Customer' && currentUser.role !== 'Viewer' && (
-              <button
-                onClick={() => setIsGlobalAIPanelOpen(true)}
-                className="hidden sm:flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-2 rounded-xl text-sm font-bold shadow-xs transition-colors"
-                title="Siddhi Local AI Enquiry & Part Assistant (Ollama)"
-              >
-                <span>✨</span>
-                <span>AI Assistant</span>
-              </button>
-            )}
             <button 
               onClick={() => {
                 setEditingQuotationId(null);
@@ -604,28 +592,6 @@ export const App = () => {
             </div>
           </motion.div>
         </div>
-      )}
-      {currentUser && currentUser.role !== 'Customer' && isGlobalAIPanelOpen && (
-        <React.Suspense fallback={null}>
-          <AIAssistantPanel
-            isOpen={isGlobalAIPanelOpen}
-            onClose={() => setIsGlobalAIPanelOpen(false)}
-            currentUser={currentUser}
-            quotations={quotations || []}
-            customers={customers || []}
-            activeQuotationId={view === 'quotation-form' ? editingQuotationId : null}
-            onPrepareQuotation={(payload) => {
-              setPendingAIAction({ nonce: Date.now(), type: 'prepare', ...payload });
-              setEditingQuotationId(null);
-              handleSetView('quotation-form');
-            }}
-            onUpdateExistingQuotation={(payload) => {
-              setPendingAIAction({ nonce: Date.now(), type: 'update', targetQuotationId: payload.quotationId, mode: payload.mode, items: payload.items, matchedProducts: payload.matchedProducts });
-              setEditingQuotationId(payload.quotationId);
-              handleSetView('quotation-form');
-            }}
-          />
-        </React.Suspense>
       )}
     </div>
   );

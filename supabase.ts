@@ -1666,7 +1666,18 @@ export async function searchProductsSmartCandidates(spec: SmartCandidateQuerySpe
         }
     };
 
-    // 1. Scan in-memory cache (0ms)
+    // 1. Scan in-memory cache (0ms) — check exact/prefix partNos first so broad keyword hits don't starve exact matches
+    for (const p of productCacheByPartNo.values()) {
+        if ((p as any).isHydratedStub && (!p.prices || p.prices.length === 0)) continue;
+        const pNo = (p.partNo || '').toLowerCase();
+        if (
+            spec.partNoCandidates.some(c => pNo === c.toLowerCase()) ||
+            spec.partNoPrefixes.some(pre => pNo.startsWith(pre.toLowerCase()))
+        ) {
+            addProduct(p);
+        }
+    }
+
     const allTokens = [
         ...spec.partNoCandidates,
         ...spec.partNoPrefixes,
@@ -1687,8 +1698,6 @@ export async function searchProductsSmartCandidates(spec: SmartCandidateQuerySpe
         const pNo = (p.partNo || '').toLowerCase();
         const desc = (p.description || '').toLowerCase();
         const hit =
-            spec.partNoCandidates.some(c => pNo === c.toLowerCase()) ||
-            spec.partNoPrefixes.some(pre => pNo.startsWith(pre.toLowerCase())) ||
             spec.partNoSubstrings.some(sub => sub.length >= 3 && pNo.includes(sub.toLowerCase())) ||
             compiledRegexes.some(rx => rx.test(desc) || rx.test(pNo)) ||
             allTokens.some(t => pNo.includes(t) || desc.includes(t));
@@ -1741,11 +1750,14 @@ export async function searchProductsSmartCandidates(spec: SmartCandidateQuerySpe
         ));
     }
 
-    // 2d. Spec / Brand / Typo-corrected description regex queries
+    // 2d. Spec / Brand / Typo-corrected description regex queries (also prioritize U100 pack variants)
     const regexes = Array.from(new Set(spec.descRegexPatterns.filter(Boolean))).slice(0, 4);
     for (const pat of regexes) {
         tasks.push(runQuery(
-            supabase.from('products').select(SELECT_COLS).filter('description', 'imatch', pat).limit(40)
+            supabase.from('products').select(SELECT_COLS).filter('description', 'imatch', pat).limit(80)
+        ));
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).ilike('partNo', '%U100').filter('description', 'imatch', pat).limit(50)
         ));
     }
 
