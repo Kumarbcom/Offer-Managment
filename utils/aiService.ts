@@ -456,12 +456,27 @@ function enrichRequirement(req: ExtractedRequirement): ExtractedRequirement {
   };
 }
 
+function splitFlattenedMultiItemLine(text: string): string {
+  const unitMatches = text.match(/\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:mtrs?|meters?|metres?|m|nos?|pcs?|pc|rolls?|rl|sets?)\.?(?=\s|$)/gi) || [];
+  const lineCount = (text || '').split(/\r?\n/).filter(l => l.trim().length > 0).length;
+  // If a pasted table was flattened into 1 (or very few) lines with 2+ explicit qty+uom tokens,
+  // insert row breaks after each <qty> <uom> when followed by another item (serial / partNo / description).
+  if (unitMatches.length >= 2 && lineCount <= 2) {
+    return text
+      .replace(/(\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:mtrs?|meters?|metres?|nos?|pcs?|pc|rolls?|rl|sets?)\.?)\s+(?=(?:\d{1,3}[.)]?\s+)?[A-Za-z0-9])/gi, '$1\n')
+      // Also split before standalone "<qty> Mtrs" if inline? Keep inline qty attached to its row, and break after SL No markers at line starts
+      .replace(/(?:^|\n)\s*(\d{1,3})\s+(?=[A-Za-z0-9])/g, (m, sl) => `\n${sl}\n`);
+  }
+  return text;
+}
+
 /**
  * Splits a multi-line / vertical-table customer enquiry OR delimiter-separated table
  * into structured line items (handling Sl.No -> Description -> Part No -> Qty blocks).
  */
 export function extractStructuredEnquiryBlocks(text: string): ExtractedRequirement[] {
-  const rawLines = (text || '').split(/\r?\n/);
+  const normalizedInput = splitFlattenedMultiItemLine(text || '');
+  const rawLines = normalizedInput.split(/\r?\n/);
 
   const isNoiseHeaderOrFooter = (line: string): boolean => {
     const l = line.trim();

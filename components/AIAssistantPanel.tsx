@@ -167,17 +167,49 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
     return { price, source };
   };
 
-  // 1. PRODUCT PART NUMBER SEARCH
+  // 1. PRODUCT PART NUMBER SEARCH (Auto-switches to multi-item BOM matching if user pastes multiple lines/rows)
   const handleProductPartSearch = async () => {
-    if (!partQuery.trim()) return;
+    const queryText = partQuery.trim();
+    if (!queryText) return;
     setIsProcessing(true);
     setError(null);
     setStatusMessage(null);
     try {
-      const res = await searchLocalCatalogWithAI(partQuery.trim(), true);
+      const extracted = await extractRequirementsWithDetails(queryText, enableOllama ? ollamaModel : undefined);
+
+      // Multi-item paste detected inside Search box -> extract & match ALL items individually!
+      if (extracted.items.length > 1) {
+        setSourceLabel('Siddhi Local Brain');
+        setSourceText(queryText);
+        setExtractedRows(extracted.items.map((it, idx) => ({ ...it, _rowId: `${Date.now()}_${idx}` })));
+        setExtractionEngineNote(`Detected ${extracted.items.length} items from pasted enquiry via Siddhi Local Brain.`);
+
+        const matched = await matchProducts(extracted.items);
+        setReviewItems(matched.map(m => ({
+          matchResult: m,
+          selectedProduct: m.matchedProduct,
+          qty: m.requestedQuantity || 1,
+          includeUnmatchedAsCustom: false,
+          showAllAlternatives: !m.matchedProduct
+        })));
+        setWorkflowStage('matched');
+        setStatusMessage(`Extracted & matched all ${extracted.items.length} items individually. Review before preparing quotation.`);
+
+        await logQuotationActivity(currentUser, {
+          action: 'product_match',
+          source: 'Siddhi Local Brain',
+          itemCount: matched.length,
+          summary: `Auto-extracted & matched ${matched.length} items from search input`
+        });
+        return;
+      }
+
+      // Single-item catalog search
+      const singleQty = (extracted.items[0]?.quantity && extracted.items[0].quantity > 1) ? extracted.items[0].quantity : (partQty || 1);
+      const res = await searchLocalCatalogWithAI(queryText, true);
       const top = res.candidates[0];
       const topPartUpper = (top?.product.partNo || '').trim().toUpperCase();
-      const qCleanUpper = partQuery.trim().replace(/\s+/g, '').toUpperCase();
+      const qCleanUpper = queryText.replace(/\s+/g, '').toUpperCase();
       const isExactDirect = Boolean(top && topPartUpper === qCleanUpper);
       const isExact4546 = Boolean(top && /^(45|46)/.test(qCleanUpper) && !/U\d{3}$/.test(qCleanUpper) && topPartUpper === `${qCleanUpper}U100`);
       const isExact00 = Boolean(top && qCleanUpper.length > 0 && qCleanUpper.length < 5 && topPartUpper === `00${qCleanUpper}`);
@@ -187,10 +219,10 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       const autoSelected = (isExactDirect || isExact4546 || isExact00 || isConfidentSingle) ? top.product : null;
 
       const syntheticMatch: MatchResult = {
-        extractedPartNo: res.parsedSpecs.partNoTokens[0] || undefined,
-        originalDescription: partQuery.trim(),
+        extractedPartNo: res.parsedSpecs.partNoTokens[0] || extracted.items[0]?.partNo || undefined,
+        originalDescription: queryText,
         matchedProduct: autoSelected,
-        requestedQuantity: partQty || 1,
+        requestedQuantity: singleQty,
         status: res.status,
         confidence: top?.confidence || 0,
         matchReasons: top?.matchReasons || [],
@@ -203,7 +235,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       setReviewItems([{
         matchResult: syntheticMatch,
         selectedProduct: autoSelected,
-        qty: partQty || 1,
+        qty: singleQty,
         includeUnmatchedAsCustom: false,
         showAllAlternatives: !autoSelected
       }]);
@@ -212,7 +244,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       await logQuotationActivity(currentUser, {
         action: 'product_search',
         source: (enableOllama && ollamaStatus?.connected) ? 'Ollama' : 'Siddhi Local Brain',
-        summary: `Part No Search "${partQuery.trim()}" → ${res.candidates.length} local match(es) (${res.status})`
+        summary: `Part No Search "${queryText}" → ${res.candidates.length} local match(es) (${res.status})`
       });
     } catch (e: any) {
       setError(e?.message || 'Local catalog search failed.');
