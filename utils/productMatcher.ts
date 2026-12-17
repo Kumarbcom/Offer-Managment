@@ -616,8 +616,8 @@ export async function searchLocalCatalogWithAI(
     aiIntent?.partNo
   );
 
-  if (aiIntent?.usedGemini && !appliedRules.includes('AI query normalized (Local Catalog Only)')) {
-    appliedRules.unshift('AI query normalized (Local Catalog Only)');
+  if (aiIntent?.usedOllama && !appliedRules.includes(`Local Ollama (${aiIntent.modelUsed || 'AI'}) query normalized`)) {
+    appliedRules.unshift(`Local Ollama (${aiIntent.modelUsed || 'AI'}) query normalized`);
   }
 
   // 2. Fetch candidates ONLY from the website's own database & local cache

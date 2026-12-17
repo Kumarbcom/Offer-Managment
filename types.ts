@@ -3,11 +3,40 @@ import type { UOMS, PLANTS, PAYMENT_TERMS, PREPARED_BY_LIST, PRODUCTS_BRANDS, MO
 
 export type UserRole = 'Admin' | 'Sales Person' | 'Management' | 'SCM' | 'Viewer' | 'Customer';
 
+export interface EmailPermissions {
+  allowGmail: boolean;
+  allowOutlook: boolean;
+  allowedDomains?: string[];
+}
+
 export interface User {
   name: string;
   password: string;
   role: UserRole;
   customerId?: number;
+  emailPermissions?: EmailPermissions;
+}
+
+export interface QuotationActivityLog {
+  id: string;
+  timestamp: string;
+  userName: string;
+  userRole: UserRole;
+  action:
+    | 'product_search'
+    | 'gmail_search'
+    | 'outlook_search'
+    | 'attachment_upload'
+    | 'ai_extract'
+    | 'product_match'
+    | 'prepare_quotation'
+    | 'update_quotation'
+    | 'email_oauth_connect'
+    | 'email_oauth_revoke';
+  source: 'Ollama' | 'Local Parser' | 'Gmail' | 'Outlook' | 'PDF' | 'Excel' | 'Catalog' | 'Manual';
+  quotationId?: number | null;
+  summary: string;
+  itemCount?: number;
 }
 
 export type View = 'dashboard' | 'customers' | 'products' | 'quotations' | 'quotation-form' | 'sales-persons' | 'users' | 'user-manual' | 'delivery-challans' | 'delivery-challan-form' | 'calendar' | 'customer-logins';

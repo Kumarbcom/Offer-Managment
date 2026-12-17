@@ -13,7 +13,7 @@ import { QuotationPrintView } from './QuotationPrintView';
 import { QuotationPrintViewDiscounted } from './QuotationPrintViewDiscounted';
 import { QuotationPrintViewWithAirFreight } from './QuotationPrintViewWithAirFreight';
 import { calculateTotalAmount } from '../utils/calc';
-import { AIAssistantPanel } from './AIAssistantPanel';
+import { AIAssistantPanel, type PrepareQuotationPayload, type UpdateQuotationPayload } from './AIAssistantPanel';
 import { QuotationDiffModal } from './QuotationDiffModal';
 import { useDebounce } from '../hooks/useDebounce';
 import { searchProducts, addProductsBatch, updateProduct, getProductsByIds, getProductsByPartNos, upsertCustomer, updateCustomerSalesPerson, searchCustomers, getCustomersByIds, fetchFreshCustomerById, upsertQuotation, cacheProductLocally, productCacheByPartNo, productCacheById, productSearchCache, customerCache, cacheCustomerLocally, hydrateProductsFromQuotations, fetchSingleQuotation } from '../supabase';
@@ -33,6 +33,19 @@ interface QuotationFormProps {
   setEditingQuotationId: (id: number | null) => void;
   currentUser: User;
   logoUrl?: string | null;
+  pendingAIAction?: {
+    nonce: number;
+    type: 'prepare' | 'update';
+    mode?: 'append' | 'replace';
+    items: QuotationItem[];
+    matchedProducts: Product[];
+    customerId?: number | null;
+    comments?: string;
+    targetQuotationId?: number;
+  } | null;
+  onClearPendingAIAction?: () => void;
+  onRequestAIPrepare?: (payload: PrepareQuotationPayload) => void;
+  onRequestAIUpdate?: (payload: UpdateQuotationPayload) => void;
 }
 
 const createEmptyQuotationItem = (): QuotationItem => ({
@@ -191,7 +204,7 @@ const isDiscountExceeded = (item: QuotationItem): boolean => {
 };
 
 export const QuotationForm: React.FC<QuotationFormProps> = ({
-  salesPersons, quotations, customers = [], setQuotations, setView, editingQuotationId, setEditingQuotationId, currentUser, logoUrl,
+  salesPersons, quotations, customers = [], setQuotations, setView, editingQuotationId, setEditingQuotationId, currentUser, logoUrl, pendingAIAction, onClearPendingAIAction, onRequestAIPrepare, onRequestAIUpdate,
 }) => {
   const [formData, setFormData] = useState<Quotation | null>(null);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -213,6 +226,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   const [fetchedProducts, setFetchedProducts] = useState<Map<number, Product>>(new Map());
   const [isRefreshingImages, setIsRefreshingImages] = useState(false);
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
+  const appliedAINonceRef = useRef<number>(0);
 
   const productImageMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -763,6 +777,58 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
         }
     }
   }, [editingQuotationId, quotations, createNewQuotation, salesPersons, userRole, currentUser]);
+
+  // Apply staged AI Prepare / Update actions (from global AI panel or when switching quotes)
+  useEffect(() => {
+    if (!pendingAIAction || !formData) return;
+    if (appliedAINonceRef.current === pendingAIAction.nonce) return;
+
+    const isTargetNew = pendingAIAction.type === 'prepare' && (editingQuotationId === null || formData.id === 0);
+    const isTargetExisting = pendingAIAction.type === 'update' && pendingAIAction.targetQuotationId === formData.id;
+    if (!isTargetNew && !isTargetExisting) return;
+
+    appliedAINonceRef.current = pendingAIAction.nonce;
+
+    if (pendingAIAction.matchedProducts && pendingAIAction.matchedProducts.length > 0) {
+      setFetchedProducts(prev => {
+        const next = new Map(prev);
+        pendingAIAction.matchedProducts.forEach(p => {
+          if (p.id) next.set(p.id, p);
+          cacheProductLocally(p);
+        });
+        return next;
+      });
+    }
+
+    isDirtyRef.current = true;
+    setFormData(prev => {
+      if (!prev) return prev;
+      const existingNonBlank = (prev.details || []).filter(d => (d.partNo && d.partNo.trim()) || (d.description && d.description.trim()));
+      const nextDetails = pendingAIAction.type === 'update'
+        ? (pendingAIAction.mode === 'replace' ? pendingAIAction.items : [...existingNonBlank, ...pendingAIAction.items])
+        : pendingAIAction.items;
+
+      let nextCustomerId = prev.customerId;
+      let nextSalesPersonId = prev.salesPersonId;
+      if (pendingAIAction.type === 'prepare' && pendingAIAction.customerId) {
+        nextCustomerId = pendingAIAction.customerId;
+        const matchedCust = (customers || []).find(c => c.id === pendingAIAction.customerId) || customerCache.get(Number(pendingAIAction.customerId));
+        if (matchedCust?.salesPersonId) {
+          nextSalesPersonId = matchedCust.salesPersonId;
+        }
+      }
+
+      return {
+        ...prev,
+        customerId: nextCustomerId,
+        salesPersonId: nextSalesPersonId,
+        comments: pendingAIAction.comments ? (prev.comments ? `${prev.comments}\n${pendingAIAction.comments}` : pendingAIAction.comments) : prev.comments,
+        details: nextDetails.length > 0 ? (nextDetails as any) : prev.details
+      };
+    });
+
+    onClearPendingAIAction?.();
+  }, [pendingAIAction, formData?.id, editingQuotationId, customers, onClearPendingAIAction]);
 
   useEffect(() => {
     const customerId = formData?.customerId;
@@ -2333,8 +2399,8 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                            <Icons.New /><span>New</span>
                        </ActionButton>
                    )}
-                   {((!isReadOnly || userRole === 'Sales Person') && (editingQuotationId === null || formData?.id === 0)) && (
-                       <ActionButton onClick={() => setIsAIPanelOpen(true)} title="AI Assistant" className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-purple-200">
+                   {(!isReadOnly || userRole === 'Sales Person') && (
+                       <ActionButton onClick={() => setIsAIPanelOpen(true)} title="Siddhi Local AI Assistant (Part Search / Gmail / Outlook / PDF / Quotation)" className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-purple-200">
                            <Icons.Sparkles /><span>AI Assist</span>
                        </ActionButton>
                    )}
@@ -3033,6 +3099,57 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       <AIAssistantPanel 
         isOpen={isAIPanelOpen} 
         onClose={() => setIsAIPanelOpen(false)}
+        currentUser={currentUser}
+        quotations={quotations}
+        customers={customers}
+        activeQuotationId={formData?.id || editingQuotationId || null}
+        onPrepareQuotation={(payload) => {
+          if (editingQuotationId === null || formData?.id === 0) {
+            if (payload.matchedProducts?.length) {
+              setFetchedProducts(prev => {
+                const next = new Map(prev);
+                payload.matchedProducts.forEach(p => { if (p.id) next.set(p.id, p); cacheProductLocally(p); });
+                return next;
+              });
+            }
+            isDirtyRef.current = true;
+            setFormData(prev => {
+              if (!prev) return prev;
+              const matchedCust = payload.customerId ? ((customers || []).find(c => c.id === payload.customerId) || customerCache.get(Number(payload.customerId))) : undefined;
+              return {
+                ...prev,
+                customerId: payload.customerId || prev.customerId,
+                salesPersonId: matchedCust?.salesPersonId || prev.salesPersonId,
+                comments: payload.comments ? (prev.comments ? `${prev.comments}\n${payload.comments}` : payload.comments) : prev.comments,
+                details: payload.items as any
+              };
+            });
+          } else if (onRequestAIPrepare) {
+            onRequestAIPrepare(payload);
+          }
+        }}
+        onUpdateExistingQuotation={(payload) => {
+          if (formData && formData.id === payload.quotationId) {
+            if (payload.matchedProducts?.length) {
+              setFetchedProducts(prev => {
+                const next = new Map(prev);
+                payload.matchedProducts.forEach(p => { if (p.id) next.set(p.id, p); cacheProductLocally(p); });
+                return next;
+              });
+            }
+            isDirtyRef.current = true;
+            setFormData(prev => {
+              if (!prev) return prev;
+              const existingNonBlank = (prev.details || []).filter(d => (d.partNo && d.partNo.trim()) || (d.description && d.description.trim()));
+              return {
+                ...prev,
+                details: (payload.mode === 'replace' ? payload.items : [...existingNonBlank, ...payload.items]) as any
+              };
+            });
+          } else if (onRequestAIUpdate) {
+            onRequestAIUpdate(payload);
+          }
+        }}
         onItemsExtracted={(items, matchedProducts) => {
           if (matchedProducts && matchedProducts.length > 0) {
             setFetchedProducts(prev => {
@@ -3041,6 +3158,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
               return next;
             });
           }
+          isDirtyRef.current = true;
           setFormData(prev => {
             if (!prev) return prev;
             const currentDetails = [...prev.details];
