@@ -3,7 +3,13 @@ import React, { useState } from 'react';
 import type { Quotation, Customer, SalesPerson, PreparedBy, PrintImageSize } from '../types';
 import { PREPARED_BY_LIST } from '../constants';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
-import { computeQuotationDisplayGroups, isQuotationItemActive } from '../utils/alternateParts';
+import { buildDisplayRowsForPrint, isQuotationItemActive } from '../utils/alternateParts';
+import {
+    AlternateSlNoCell,
+    AlternateDescriptionStrip,
+    AlternateInlineCompareRow,
+    AlternateFinalSummaryNote,
+} from './AlternateOptionInline';
 import { ImageZoomModal } from './ImageZoomModal';
 
 interface QuotationPrintViewProps {
@@ -15,6 +21,7 @@ interface QuotationPrintViewProps {
     showImages?: boolean;
     imageSize?: PrintImageSize;
     productImageMap?: Map<string, string>;
+    onSelectOption?: (groupIndex: number, chosenCode: string) => void;
 }
 
 const numberToWords = (num: number): string => {
@@ -50,8 +57,9 @@ const PREPARER_DESIGNATIONS: Record<PreparedBy, string> = {
 };
 
 
-export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = ({ quotation, allQuotations, customer, salesPerson, logoUrl, showImages, imageSize = 'md', productImageMap }) => {
+export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = ({ quotation, allQuotations, customer, salesPerson, logoUrl, showImages, imageSize = 'md', productImageMap, onSelectOption }) => {
     const [zoomedImage, setZoomedImage] = useState<{ url: string; partNo?: string; description?: string } | null>(null);
+    const [expandedCompareGroups, setExpandedCompareGroups] = useState<Record<number, boolean>>({});
 
     const imageSizeConfig: Record<PrintImageSize, { img: string; th: string }> = {
         sm: { img: 'w-10 h-10', th: 'w-14' },
@@ -60,8 +68,8 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
         xl: { img: 'w-28 h-28', th: 'w-32' },
     };
     const currentSize = imageSizeConfig[imageSize];
-    const { slLabels, multiOptionGroups } = computeQuotationDisplayGroups(quotation.details || []);
-    const hasAlternateGroups = multiOptionGroups.length > 0;
+    const displayRows = buildDisplayRowsForPrint(quotation.details || []);
+    const hasAlternateGroups = displayRows.some(r => r.isMultiOption);
 
     const subTotal = (quotation.details || []).reduce((sum, item) => {
         if (!isQuotationItemActive(item)) return sum;
@@ -134,7 +142,7 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                     <table className="w-full text-left text-[10px] border-collapse">
                         <thead className="bg-slate-100 text-slate-900 font-extrabold border-b border-slate-400 uppercase tracking-wider text-[9px]">
                             <tr className="divide-x divide-slate-800">
-                                <th className="p-2 font-bold text-center w-10">Sl. No</th>
+                                <th className={`p-2 font-bold text-center ${hasAlternateGroups ? 'w-16' : 'w-10'}`}>Sl. No</th>
                                 {showImages && <th className={`p-2 font-bold text-center ${currentSize.th}`}>Image</th>}
                                 <th className="p-2 font-bold">Part No</th>
                                 <th className="p-2 font-bold w-1/4">Description</th>
@@ -149,9 +157,8 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 bg-white">
-                            {(quotation.details || []).map((item, index) => {
-                                const isActiveOpt = isQuotationItemActive(item);
-                                const slLabel = slLabels[index] || String(index + 1);
+                            {displayRows.map((row) => {
+                                const { item } = row;
                                 const unitPrice = item.price * (1 - (parseFloat(String(item.discount)) || 0) / 100);
                                 const amount = unitPrice * item.moq;
                                 const partNoUrl = getPartNoLink(item.partNo);
@@ -164,15 +171,12 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                                     (unpadded ? productImageMap.get(unpadded.toLowerCase()) : undefined) ||
                                     (item.productId ? productImageMap.get(String(item.productId)) : undefined)
                                 ) : undefined);
+                                const isExpanded = Boolean(expandedCompareGroups[row.slNumber]);
                                 return (
-                                    <tr key={index} className={`divide-x divide-slate-200 transition-colors ${!isActiveOpt ? 'bg-slate-50/80 text-slate-400' : 'hover:bg-slate-50'}`}>
-                                        <td className="p-2 text-center font-medium">
-                                            <div className={isActiveOpt ? 'text-slate-700 font-bold' : 'text-slate-400'}>{slLabel}</div>
-                                            {hasAlternateGroups && slLabel.length > 1 && (
-                                                <span className={`inline-block mt-0.5 text-[7px] font-bold uppercase px-1 rounded ${isActiveOpt ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                                                    {isActiveOpt ? 'Selected' : 'Alternate'}
-                                                </span>
-                                            )}
+                                    <React.Fragment key={`${row.group.groupId}-${row.slNumber}`}>
+                                    <tr className="divide-x divide-slate-200 hover:bg-slate-50 transition-colors">
+                                        <td className="p-2 text-center font-medium align-top">
+                                            <AlternateSlNoCell row={row} onSelectOption={onSelectOption} />
                                         </td>
                                         {showImages && (
                                             <td className="p-2 text-center align-middle">
@@ -197,7 +201,7 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                                                 )}
                                             </td>
                                         )}
-                                        <td className="p-2 text-slate-700">
+                                        <td className="p-2 text-slate-700 align-top">
                                              {partNoUrl ? (
                                                 <a href={partNoUrl} target="_blank" rel="noopener noreferrer" className="text-slate-700 hover:underline">
                                                     {item.partNo}
@@ -206,20 +210,37 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                                                 item.partNo
                                             )}
                                         </td>
-                                        <td className="p-2 text-slate-700">{item.description}</td>
+                                        <td className="p-2 text-slate-700 align-top">
+                                            <div>{item.description}</div>
+                                            <AlternateDescriptionStrip
+                                                row={row}
+                                                isExpanded={isExpanded}
+                                                onToggleExpand={() => setExpandedCompareGroups(prev => ({ ...prev, [row.slNumber]: !prev[row.slNumber] }))}
+                                                onSelectOption={onSelectOption}
+                                            />
+                                        </td>
                                         <td className="p-2 text-center text-slate-700">{item.moq}</td>
                                         <td className="p-2 text-center text-slate-700">{item.req}</td>
                                         <td className="p-2 text-center text-slate-700">{item.uom}</td>
                                         <td className="p-2 text-right text-slate-700">{item.price.toFixed(2)}</td>
                                         <td className="p-2 text-center text-slate-700 bg-slate-50">{item.discount}%</td>
                                         <td className="p-2 text-right text-slate-700">{unitPrice.toFixed(2)}</td>
-                                        <td className={`p-2 text-right ${isActiveOpt ? 'text-slate-700' : 'text-slate-400 line-through'}`}>{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className="p-2 text-right text-slate-700">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                         <td className="p-2 text-center">
                                             <span className="text-[9px] text-slate-700">
                                                 {item.stockStatus}
                                             </span>
                                         </td>
                                     </tr>
+                                    {row.isMultiOption && isExpanded && (
+                                        <AlternateInlineCompareRow
+                                            row={row}
+                                            colSpan={showImages ? 12 : 11}
+                                            productImageMap={productImageMap}
+                                            onSelectOption={onSelectOption}
+                                        />
+                                    )}
+                                    </React.Fragment>
                                 );
                             })}
                         </tbody>
@@ -272,6 +293,8 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                 <div className="my-2 text-slate-800 text-[11px] font-bold">
                     Amount in Words: {numberToWords(grandTotal)}
                 </div>
+
+                <AlternateFinalSummaryNote displayRows={displayRows} />
 
                 <section className="border border-slate-300 rounded-md p-3 mb-3 print-no-break bg-white">
                     <h3 className="font-extrabold text-slate-800 mb-1.5 text-xs tracking-wider uppercase">Terms & Conditions:</h3>

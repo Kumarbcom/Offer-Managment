@@ -124,6 +124,50 @@ export function applySelectionCodesToQuotation(quotation: Quotation, selParam: s
   };
 }
 
+export interface PrintDisplayRow {
+  slNumber: number;
+  slLabel: string;
+  selectedCode: string;
+  selectedLetter: string;
+  isMultiOption: boolean;
+  isAlternateChosen: boolean;
+  groupIndex: number;
+  item: QuotationItem;
+  itemIndex: number;
+  group: AlternateGroupInfo;
+}
+
+/**
+ * Emits one display row per logical Sl. No group using the currently selected option,
+ * replacing the primary line in-place when an alternate option is chosen.
+ */
+export function buildDisplayRowsForPrint(items: QuotationItem[] = []): PrintDisplayRow[] {
+  const { allGroupsMap } = computeQuotationDisplayGroups(items);
+  const rows: PrintDisplayRow[] = [];
+  let multiGroupCounter = 0;
+
+  for (const grp of allGroupsMap.values()) {
+    const isMultiOption = grp.options.length > 1;
+    const selectedOpt = grp.options.find(o => o.isSelected) || grp.options[0];
+    if (!selectedOpt) continue;
+    const groupIndex = isMultiOption ? multiGroupCounter++ : -1;
+    rows.push({
+      slNumber: grp.slNumber,
+      slLabel: isMultiOption ? `${grp.slNumber}${selectedOpt.letter}` : String(grp.slNumber),
+      selectedCode: selectedOpt.code,
+      selectedLetter: selectedOpt.letter,
+      isMultiOption,
+      isAlternateChosen: selectedOpt.letter !== 'A',
+      groupIndex,
+      item: selectedOpt.item,
+      itemIndex: selectedOpt.index,
+      group: grp,
+    });
+  }
+
+  return rows;
+}
+
 /**
  * Builds the compact URL selection string (e.g. "1B,2A") for all multi-option alternate groups.
  */

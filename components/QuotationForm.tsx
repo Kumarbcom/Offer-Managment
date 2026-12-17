@@ -2282,6 +2282,13 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
     }
   };
 
+  const handlePreviewSelectOption = (groupIndex: number, chosenCode: string) => {
+    const grp = alternateMultiOptionGroups[groupIndex];
+    if (!grp) return;
+    const matched = grp.options.find(o => o.code === chosenCode);
+    if (matched) handleSelectAlternateOption(matched.index);
+  };
+
   if (previewMode !== 'none') {
     if (!formData || !selectedCustomerObj) return null;
     return (
@@ -2365,9 +2372,9 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
             </div>
           </div>
           <div id="print-area">
-             {previewMode === 'standard' && <QuotationPrintView quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap}/>}
-             {previewMode === 'discounted' && <QuotationPrintViewDiscounted quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap}/>}
-             {previewMode === 'withAirFreight' && <QuotationPrintViewWithAirFreight quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap}/>}
+             {previewMode === 'standard' && <QuotationPrintView quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap} onSelectOption={!isReadOnly ? handlePreviewSelectOption : undefined}/>}
+             {previewMode === 'discounted' && <QuotationPrintViewDiscounted quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap} onSelectOption={!isReadOnly ? handlePreviewSelectOption : undefined}/>}
+             {previewMode === 'withAirFreight' && <QuotationPrintViewWithAirFreight quotation={displayQuotation} allQuotations={quotations || []} customer={selectedCustomerObj} salesPerson={selectedSalesPerson} logoUrl={logoUrl ?? null} showImages={printWithImages} imageSize={printImageSize} productImageMap={productImageMap} onSelectOption={!isReadOnly ? handlePreviewSelectOption : undefined}/>}
           </div>
         </div>
     );
