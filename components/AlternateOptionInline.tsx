@@ -2,7 +2,7 @@ import React from 'react';
 import type { QuotationItem } from '../types';
 import type { PrintDisplayRow } from '../utils/alternateParts';
 
-const resolveProductImage = (item: QuotationItem, productImageMap?: Map<string, string>): string | undefined => {
+export const resolveProductImage = (item: QuotationItem, productImageMap?: Map<string, string>): string | undefined => {
   if (item.imageUrl) return item.imageUrl;
   if (!productImageMap) return undefined;
   const cleanP = (item.partNo || '').trim();
@@ -77,6 +77,7 @@ interface AlternateDescriptionStripProps {
   row: PrintDisplayRow;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  productImageMap?: Map<string, string>;
   onSelectOption?: (groupIndex: number, chosenCode: string) => void;
 }
 
@@ -88,6 +89,7 @@ export const AlternateDescriptionStrip: React.FC<AlternateDescriptionStripProps>
   row,
   isExpanded,
   onToggleExpand,
+  productImageMap,
   onSelectOption,
 }) => {
   if (!row.isMultiOption) return null;
@@ -104,6 +106,7 @@ export const AlternateDescriptionStrip: React.FC<AlternateDescriptionStripProps>
         const unitPrice = opt.item.price * (1 - (parseFloat(String(opt.item.discount)) || 0) / 100);
         const diff = Math.round(unitPrice * qty - primaryTotal);
         const interactive = Boolean(onSelectOption && row.groupIndex >= 0);
+        const thumbUrl = resolveProductImage(opt.item, productImageMap);
 
         return (
           <button
@@ -117,6 +120,15 @@ export const AlternateDescriptionStrip: React.FC<AlternateDescriptionStripProps>
                 : 'bg-slate-50 border-slate-300 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/70'
             } ${interactive ? 'cursor-pointer' : 'cursor-default'}`}
           >
+            {thumbUrl && (
+              <img
+                key={thumbUrl}
+                src={thumbUrl}
+                alt={opt.item.partNo || opt.letter}
+                className="w-4 h-4 object-contain rounded bg-white border border-slate-200 shrink-0"
+                onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+              />
+            )}
             <span>{opt.isSelected ? '●' : '○'} {opt.letter}:</span>
             <span className="font-mono">{opt.item.partNo || 'N/A'}</span>
             <span className="text-slate-500">(₹{unitPrice.toFixed(2)})</span>
@@ -188,9 +200,11 @@ export const AlternateInlineCompareRow: React.FC<AlternateInlineCompareRowProps>
               >
                 {imgUrl ? (
                   <img
+                    key={imgUrl}
                     src={imgUrl}
                     alt={opt.item.partNo || opt.item.description}
                     className="w-12 h-12 object-contain rounded border border-slate-200 bg-white p-0.5 shrink-0"
+                    onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                   />
                 ) : (
                   <div className="w-12 h-12 rounded border border-slate-200 bg-slate-50 flex items-center justify-center text-[8px] text-slate-400 shrink-0">

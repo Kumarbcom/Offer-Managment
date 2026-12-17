@@ -9,6 +9,7 @@ import {
     AlternateDescriptionStrip,
     AlternateInlineCompareRow,
     AlternateFinalSummaryNote,
+    resolveProductImage,
 } from './AlternateOptionInline';
 import { ImageZoomModal } from './ImageZoomModal';
 
@@ -159,15 +160,7 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                 const unitPrice = item.price * (1 - (parseFloat(String(item.discount)) || 0) / 100);
                                 const amount = unitPrice * item.moq;
                                 const partNoUrl = getPartNoLink(item.partNo);
-                                const cleanP = (item.partNo || '').trim();
-                                const unpadded = cleanP.replace(/^0+/, '');
-                                const effectiveImageUrl = item.imageUrl || (productImageMap ? (
-                                    (cleanP ? productImageMap.get(cleanP) : undefined) ||
-                                    (cleanP ? productImageMap.get(cleanP.toLowerCase()) : undefined) ||
-                                    (unpadded ? productImageMap.get(unpadded) : undefined) ||
-                                    (unpadded ? productImageMap.get(unpadded.toLowerCase()) : undefined) ||
-                                    (item.productId ? productImageMap.get(String(item.productId)) : undefined)
-                                ) : undefined);
+                                const effectiveImageUrl = resolveProductImage(item, productImageMap);
                                 const isExpanded = Boolean(expandedCompareGroups[row.slNumber]);
                                 return (
                                     <React.Fragment key={`${row.group.groupId}-${row.slNumber}`}>
@@ -184,6 +177,7 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                                         title="Click to zoom image"
                                                     >
                                                         <img 
+                                                            key={effectiveImageUrl || item.partNo || row.selectedCode}
                                                             src={effectiveImageUrl} 
                                                             alt={item.partNo} 
                                                             className={`${currentSize.img} object-contain mx-auto mix-blend-multiply rounded hover:opacity-90 transition-transform group-hover:scale-105`} 
@@ -213,6 +207,7 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                                 row={row}
                                                 isExpanded={isExpanded}
                                                 onToggleExpand={() => setExpandedCompareGroups(prev => ({ ...prev, [row.slNumber]: !prev[row.slNumber] }))}
+                                                productImageMap={productImageMap}
                                                 onSelectOption={onSelectOption}
                                             />
                                         </td>

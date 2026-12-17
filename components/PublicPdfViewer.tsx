@@ -50,6 +50,7 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
     const [customer, setCustomer] = useState<Customer | null>(null);
     const [salesPerson, setSalesPerson] = useState<SalesPerson | null>(null);
     const [allQuotations, setAllQuotations] = useState<Quotation[]>([]);
+    const [productImageMap, setProductImageMap] = useState<Map<string, string>>(new Map());
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -162,46 +163,102 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                 }
 
                 // Non-blocking product image enrichment in background
-                if (fetchedQuotation.details && fetchedQuotation.details.length > 0) {
-                    const missingImages = fetchedQuotation.details.some(d => !d.imageUrl);
-                    if (missingImages) {
-                        const pIds = fetchedQuotation.details.map(d => d.productId).filter((id): id is number => typeof id === 'number' && id > 0);
-                        const pNos = fetchedQuotation.details.map(d => d.partNo).filter((p): p is string => Boolean(p && p.trim()));
-                        
-                        Promise.all([
-                            pIds.length > 0 ? getProductsByIds(pIds) : Promise.resolve([]),
-                            pNos.length > 0 ? getProductsByPartNos(pNos) : Promise.resolve([])
-                        ]).then(([byId, byPart]) => {
-                            if (!isMounted) return;
-                            const combined = [...byId, ...byPart];
-                            const prodMap = new Map<number, Product>();
-                            const partImgMap = new Map<string, string>();
-                            for (const p of combined) {
-                                if (p.id) prodMap.set(p.id, p);
-                                if (p.partNo && p.imageUrl) {
-                                    partImgMap.set(p.partNo.trim().toLowerCase(), p.imageUrl);
-                                    const unpadded = p.partNo.trim().replace(/^0+/, '');
-                                    if (unpadded) partImgMap.set(unpadded.toLowerCase(), p.imageUrl);
+                const enrichImagesForQuotation = (targetQuotation: Quotation) => {
+                    if (!targetQuotation.details || targetQuotation.details.length === 0) return;
+                    const pIds = targetQuotation.details
+                        .map(d => d.productId)
+                        .filter((id): id is number => typeof id === 'number' && id > 0);
+                    const pNoCandidates = new Set<string>();
+                    for (const d of targetQuotation.details) {
+                        const raw = (d.partNo || '').trim();
+                        if (!raw) continue;
+                        pNoCandidates.add(raw);
+                        const unpadded = raw.replace(/^0+/, '');
+                        if (unpadded && unpadded !== raw) pNoCandidates.add(unpadded);
+                        if (raw.length > 0 && raw.length <= 5 && /^\d+$/.test(raw)) {
+                            pNoCandidates.add(`00${raw}`);
+                        }
+                    }
+
+                    Promise.all([
+                        pIds.length > 0 ? getProductsByIds(pIds) : Promise.resolve([]),
+                        pNoCandidates.size > 0 ? getProductsByPartNos(Array.from(pNoCandidates)) : Promise.resolve([]),
+                    ]).then(([byId, byPart]) => {
+                        if (!isMounted) return;
+                        const combined = [...byId, ...byPart];
+                        const prodMap = new Map<number, Product>();
+                        const partImgMap = new Map<string, string>();
+                        const resolvedMapForView = new Map<string, string>();
+
+                        for (const p of combined) {
+                            const pImg = p.imageUrl || (p.prices && p.prices.find(pr => pr && (pr.imageUrl || pr.image_url))?.imageUrl) || '';
+                            if (p.id) {
+                                prodMap.set(p.id, pImg && !p.imageUrl ? { ...p, imageUrl: pImg } : p);
+                                if (pImg) resolvedMapForView.set(String(p.id), pImg);
+                            }
+                            if (p.partNo && pImg) {
+                                const clean = p.partNo.trim();
+                                partImgMap.set(clean.toLowerCase(), pImg);
+                                resolvedMapForView.set(clean, pImg);
+                                resolvedMapForView.set(clean.toLowerCase(), pImg);
+                                const unpadded = clean.replace(/^0+/, '');
+                                if (unpadded) {
+                                    partImgMap.set(unpadded.toLowerCase(), pImg);
+                                    resolvedMapForView.set(unpadded, pImg);
+                                    resolvedMapForView.set(unpadded.toLowerCase(), pImg);
                                 }
                             }
-                            setQuotation(prev => {
-                                if (!prev || !prev.details) return prev;
-                                const enrichedDetails = prev.details.map(item => {
-                                    if (!item.imageUrl) {
-                                        const cleanPNo = (item.partNo || '').trim().toLowerCase();
-                                        const unpadded = cleanPNo.replace(/^0+/, '');
-                                        const matched = (item.productId && prodMap.get(item.productId)?.imageUrl) ||
-                                                        (cleanPNo && partImgMap.get(cleanPNo)) ||
-                                                        (unpadded && partImgMap.get(unpadded));
-                                        if (matched) return { ...item, imageUrl: matched };
-                                    }
-                                    return item;
-                                });
-                                return { ...prev, details: enrichedDetails };
+                        }
+
+                        // Also retain any imageUrl already present on quotation details
+                        for (const item of targetQuotation.details || []) {
+                            if (item.imageUrl) {
+                                if (item.productId) resolvedMapForView.set(String(item.productId), item.imageUrl);
+                                if (item.partNo) {
+                                    const clean = item.partNo.trim();
+                                    resolvedMapForView.set(clean, item.imageUrl);
+                                    resolvedMapForView.set(clean.toLowerCase(), item.imageUrl);
+                                    const unpadded = clean.replace(/^0+/, '');
+                                    if (unpadded) resolvedMapForView.set(unpadded.toLowerCase(), item.imageUrl);
+                                }
+                            }
+                        }
+
+                        if (resolvedMapForView.size > 0) {
+                            setProductImageMap(prev => {
+                                const merged = new Map(prev);
+                                resolvedMapForView.forEach((v, k) => merged.set(k, v));
+                                return merged;
                             });
-                        }).catch(() => {});
-                    }
+                        }
+
+                        setQuotation(prev => {
+                            if (!prev || !prev.details) return prev;
+                            let changed = false;
+                            const enrichedDetails = prev.details.map(item => {
+                                if (!item.imageUrl) {
+                                    const cleanPNo = (item.partNo || '').trim().toLowerCase();
+                                    const unpadded = cleanPNo.replace(/^0+/, '');
+                                    const matched =
+                                        (item.productId && prodMap.get(item.productId)?.imageUrl) ||
+                                        (cleanPNo && partImgMap.get(cleanPNo)) ||
+                                        (unpadded && partImgMap.get(unpadded));
+                                    if (matched) {
+                                        changed = true;
+                                        return { ...item, imageUrl: matched };
+                                    }
+                                }
+                                return item;
+                            });
+                            return changed ? { ...prev, details: enrichedDetails } : prev;
+                        });
+                    }).catch(() => {});
+                };
+
+                if (initialQ) {
+                    enrichImagesForQuotation(initialQ);
                 }
+                enrichImagesForQuotation(fetchedQuotation);
             } catch (err: any) {
                 if (isMounted && !initialQ) {
                     console.error("Error loading quotation document:", err);
@@ -391,6 +448,20 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
             })()}
 
             <div id="print-area" className="flex justify-center">
+                {(() => {
+                    const hasAnyImages = (effectiveQuotation!.details || []).some(item => {
+                        if (item.imageUrl) return true;
+                        const cleanP = (item.partNo || '').trim();
+                        const unpadded = cleanP.replace(/^0+/, '');
+                        return Boolean(
+                            (cleanP && productImageMap.get(cleanP)) ||
+                            (cleanP && productImageMap.get(cleanP.toLowerCase())) ||
+                            (unpadded && productImageMap.get(unpadded.toLowerCase())) ||
+                            (item.productId && productImageMap.get(String(item.productId)))
+                        );
+                    });
+                    return (
+                        <>
                 {mode === 'standard' && (
                     <QuotationPrintView 
                         quotation={effectiveQuotation!} 
@@ -398,7 +469,8 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
-                        showImages={(effectiveQuotation!.details || []).some(item => !!item.imageUrl)} 
+                        showImages={hasAnyImages} 
+                        productImageMap={productImageMap}
                         onSelectOption={handleSelectAlternateOption}
                     />
                 )}
@@ -409,7 +481,8 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
-                        showImages={(effectiveQuotation!.details || []).some(item => !!item.imageUrl)} 
+                        showImages={hasAnyImages} 
+                        productImageMap={productImageMap}
                         onSelectOption={handleSelectAlternateOption}
                     />
                 )}
@@ -420,10 +493,14 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
-                        showImages={(effectiveQuotation!.details || []).some(item => !!item.imageUrl)} 
+                        showImages={hasAnyImages} 
+                        productImageMap={productImageMap}
                         onSelectOption={handleSelectAlternateOption}
                     />
                 )}
+                        </>
+                    );
+                })()}
                 {mode === 'comparison' && (
                     <div className="w-full max-w-6xl mx-auto px-2">
                         <QuotationDiffModal

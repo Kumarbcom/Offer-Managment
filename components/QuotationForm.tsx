@@ -229,7 +229,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
 
   const productImageMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const p of fetchedProducts.values()) {
+    const addFromProduct = (p: Product) => {
       const img = p.imageUrl || (p.prices && p.prices.find(pr => pr && (pr.imageUrl || pr.image_url))?.imageUrl);
       if (img) {
         if (p.id) map.set(String(p.id), img);
@@ -244,9 +244,12 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
           }
         }
       }
-    }
+    };
+    for (const p of productCacheByPartNo.values()) addFromProduct(p);
+    for (const p of searchedProducts) addFromProduct(p);
+    for (const p of fetchedProducts.values()) addFromProduct(p);
     return map;
-  }, [fetchedProducts]);
+  }, [fetchedProducts, searchedProducts]);
 
   // State for customer selection & search
   const [searchedCustomers, setSearchedCustomers] = useState<Customer[]>([]);
@@ -1063,12 +1066,24 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
     return () => { isCancelled = true; };
   }, [debouncedCustomerSearchTerm, selectedCustomerObj, customers]);
 
-  // Auto-enable printWithImages if any quotation item has an imageUrl
+  // Auto-enable printWithImages if any quotation item has an imageUrl or resolves from catalog map
   useEffect(() => {
-    if (formData?.details && formData.details.some(item => !!item.imageUrl)) {
+    if (!formData?.details) return;
+    const hasImg = formData.details.some(item => {
+      if (item.imageUrl) return true;
+      const cleanP = (item.partNo || '').trim();
+      const unpadded = cleanP.replace(/^0+/, '');
+      return Boolean(
+        (cleanP && productImageMap.get(cleanP)) ||
+        (cleanP && productImageMap.get(cleanP.toLowerCase())) ||
+        (unpadded && productImageMap.get(unpadded.toLowerCase())) ||
+        (item.productId && productImageMap.get(String(item.productId)))
+      );
+    });
+    if (hasImg) {
       setPrintWithImages(true);
     }
-  }, [formData?.id, formData?.details]);
+  }, [formData?.id, formData?.details, productImageMap]);
 
   const handleRefreshImages = useCallback(async () => {
     if (!formData || !formData.details || formData.details.length === 0) return;
