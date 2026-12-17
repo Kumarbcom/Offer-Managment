@@ -12,6 +12,7 @@ import { ProductAddModal } from './ProductAddModal';
 import { ImageZoomModal } from './ImageZoomModal';
 import { getProductsPaginated, addProductsBatch, deleteProductsBatch, updateProduct, getProductsByPartNos, getProductsByIds, fetchAllProductsForExport, getNextProductId } from '../supabase';
 import { parseProductDate, getPriceForDate } from '../utils/priceUtils';
+import { searchLocalCatalogWithAI, type SmartSearchResponse } from '../utils/productMatcher';
 
 declare var XLSX: any;
 
@@ -422,7 +423,28 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
     return (localStorage.getItem('products_view_mode') as 'excel' | 'modern') || 'excel';
   });
   const [activeDropdown, setActiveDropdown] = useState<'export' | 'update' | 'template' | null>(null);
+  const [isAISearchOpen, setIsAISearchOpen] = useState(false);
+  const [aiQuery, setAiQuery] = useState('');
+  const [isAISearching, setIsAISearching] = useState(false);
+  const [aiResponse, setAiResponse] = useState<SmartSearchResponse | null>(null);
   const canManageProducts = currentUser.role !== 'Sales Person';
+
+  const handleRunAIMasterSearch = async () => {
+    if (!aiQuery.trim()) return;
+    setIsAISearching(true);
+    try {
+      const res = await searchLocalCatalogWithAI(aiQuery.trim(), true);
+      setAiResponse(res);
+      if (res.candidates.length > 0) {
+        setDisplayedProducts(res.candidates.map(c => c.product));
+        setHasMore(false);
+      }
+    } catch (e) {
+      console.error('AI master search error:', e);
+    } finally {
+      setIsAISearching(false);
+    }
+  };
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -1755,6 +1777,123 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
                 </div>
              </div>
          </div>
+
+         {/* Header & Primary Action Buttons */}
+         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAISearchOpen(prev => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border transition-all shadow-2xs cursor-pointer ${
+                isAISearchOpen
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+              }`}
+            >
+              <span>⚡ AI Part Number Search (Local DB Only)</span>
+            </button>
+            {aiResponse && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAiResponse(null);
+                  setAiQuery('');
+                  fetchProducts(false, true);
+                }}
+                className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
+              >
+                Reset to Normal Catalog View
+              </button>
+            )}
+         </div>
+
+         {isAISearchOpen && (
+           <div className="mb-4 p-4 rounded-2xl bg-gradient-to-br from-indigo-50/90 to-slate-50 border border-indigo-200 shadow-xs space-y-3">
+             <div className="flex flex-wrap items-center justify-between gap-2">
+               <div>
+                 <h3 className="text-xs font-extrabold text-indigo-950 uppercase tracking-wide">
+                   Local-Only AI Part Number Search
+                 </h3>
+                 <p className="text-[11px] text-slate-600">
+                   Searches strictly your website's product database (supports incomplete Part No, typos, specs, <code>45/46 → U100</code>, <code>&lt;5 chars → 00</code>, <code>Shielded → LIYCY / 110 CY</code>).
+                 </p>
+               </div>
+               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                 Local Catalog Only • No External Web
+               </span>
+             </div>
+             <div className="flex gap-2">
+               <input
+                 type="text"
+                 value={aiQuery}
+                 onChange={e => setAiQuery(e.target.value)}
+                 onKeyDown={e => { if (e.key === 'Enter') handleRunAIMasterSearch(); }}
+                 placeholder="e.g. 4510043, 8701, Olfex shielded 4x2.5, Unitronic LiYCY..."
+                 className="flex-1 px-3 py-2 bg-white border border-indigo-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+               />
+               <button
+                 type="button"
+                 onClick={handleRunAIMasterSearch}
+                 disabled={isAISearching || !aiQuery.trim()}
+                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl disabled:opacity-50 shadow-xs"
+               >
+                 {isAISearching ? 'Searching...' : 'AI Find'}
+               </button>
+             </div>
+
+             {aiResponse && (
+               <div className="space-y-2 pt-1">
+                 {aiResponse.appliedRules.length > 0 && (
+                   <div className="flex flex-wrap gap-1.5 items-center">
+                     <span className="text-[10px] font-bold text-slate-600">Rules Applied:</span>
+                     {aiResponse.appliedRules.map((r, i) => (
+                       <span key={i} className="text-[10px] bg-white text-blue-800 border border-blue-200 px-2 py-0.5 rounded font-medium">{r}</span>
+                     ))}
+                   </div>
+                 )}
+                 {aiResponse.shieldedFallbackNote && (
+                   <div className="text-xs bg-amber-100/80 border border-amber-300 text-amber-950 px-3 py-1.5 rounded-lg font-semibold">
+                     ⚡ {aiResponse.shieldedFallbackNote}
+                   </div>
+                 )}
+                 {aiResponse.candidates.length === 0 ? (
+                   <p className="text-xs text-rose-700 font-semibold">No matching product found in local database for "{aiResponse.query}".</p>
+                 ) : (
+                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                     {aiResponse.candidates.map(c => (
+                       <div key={`${c.product.id}_${c.product.partNo}`} className="bg-white border border-slate-200 rounded-xl p-2.5 flex items-start justify-between gap-2 shadow-2xs">
+                         <div className="min-w-0">
+                           <div className="flex items-center gap-1.5 flex-wrap">
+                             <span className="font-mono font-bold text-xs text-slate-900">{c.product.partNo}</span>
+                             <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
+                               c.confidence >= 80 ? 'bg-emerald-100 text-emerald-800 border-emerald-300' :
+                               c.confidence >= 50 ? 'bg-amber-100 text-amber-800 border-amber-300' :
+                               'bg-rose-100 text-rose-800 border-rose-300'
+                             }`}>
+                               {c.confidence}% {c.confidenceLevel}
+                             </span>
+                           </div>
+                           <p className="text-[11px] text-slate-700 truncate mt-0.5">{c.product.description}</p>
+                           <div className="flex flex-wrap gap-1 mt-1">
+                             {c.matchReasons.map((reason, idx) => (
+                               <span key={idx} className="text-[9px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{reason}</span>
+                             ))}
+                           </div>
+                         </div>
+                         <button
+                           type="button"
+                           onClick={() => handleEdit(c.product)}
+                           className="text-[11px] font-bold text-indigo-700 hover:underline shrink-0"
+                         >
+                           Inspect
+                         </button>
+                       </div>
+                     ))}
+                   </div>
+                 )}
+               </div>
+             )}
+           </div>
+         )}
 
          {/* Desktop Filters matching User Mockup with 4 Clean Input Pods */}
          <div className="hidden md:grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">

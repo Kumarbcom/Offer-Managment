@@ -1596,11 +1596,29 @@ export async function searchProducts(term: string): Promise<Product[]> {
             if (!combinedMap.has(key)) combinedMap.set(key, p);
         });
 
-        // Exact / prefix partNo matches first!
+        // Exact / prefix / U100 / 00-prefix partNo matches first!
         const cleanLower = cleanTerm.toLowerCase();
+        const isShortCode = cleanLower.length > 0 && cleanLower.length < 5 && /^[a-z0-9]+$/.test(cleanLower);
+        const zeroPaddedLower = isShortCode ? `00${cleanLower}` : cleanLower;
+        const is4546 = /^(45|46)/.test(cleanLower);
         const finalResults = Array.from(combinedMap.values()).sort((a, b) => {
             const aPart = (a.partNo || '').toLowerCase();
             const bPart = (b.partNo || '').toLowerCase();
+
+            // 1. If 45/46 prefix: prefer U100 match
+            if (is4546) {
+                const aU100 = (aPart === `${cleanLower}u100` || (aPart.startsWith(cleanLower) && aPart.endsWith('u100'))) ? 1 : 0;
+                const bU100 = (bPart === `${cleanLower}u100` || (bPart.startsWith(cleanLower) && bPart.endsWith('u100'))) ? 1 : 0;
+                if (aU100 !== bU100) return bU100 - aU100;
+            }
+
+            // 2. If <5 chars: prefer 00-prefixed exact/prefix match
+            if (isShortCode) {
+                const aZero = (aPart === zeroPaddedLower || aPart.startsWith(zeroPaddedLower)) ? 1 : 0;
+                const bZero = (bPart === zeroPaddedLower || bPart.startsWith(zeroPaddedLower)) ? 1 : 0;
+                if (aZero !== bZero) return bZero - aZero;
+            }
+
             const aExact = aPart === cleanLower ? 1 : 0;
             const bExact = bPart === cleanLower ? 1 : 0;
             if (aExact !== bExact) return bExact - aExact;
@@ -1618,6 +1636,163 @@ export async function searchProducts(term: string): Promise<Product[]> {
         console.warn("searchProducts remote call failed, returning local matches:", err);
         return localMatches;
     }
+}
+
+export interface SmartCandidateQuerySpec {
+    rawQuery: string;
+    partNoCandidates: string[];
+    partNoPrefixes: string[];
+    partNoSubstrings: string[];
+    descRegexPatterns: string[];
+    descIlikeTerms: string[];
+    includeLiYCY?: boolean;
+    include110CY?: boolean;
+    specSizePattern?: string; // e.g. "4[GgXx×]\\s*0[.,]75"
+}
+
+/**
+ * Queries ONLY the website's own product database (Supabase `products` + local catalog cache)
+ * using multiple targeted, timeout-safe candidate strategies (prefixes, 00-padding, U100,
+ * spec regexes, series like LiYCY / 110 CY, and typo-corrected tokens).
+ */
+export async function searchProductsSmartCandidates(spec: SmartCandidateQuerySpec): Promise<Product[]> {
+    const candidateMap = new Map<string, Product>();
+    const addProduct = (p: Product) => {
+        if (!p || !p.partNo) return;
+        const key = p.id && p.id > 0 ? `id_${p.id}` : `part_${p.partNo.trim().toLowerCase()}`;
+        const existing = candidateMap.get(key);
+        if (!existing || ((p.prices?.length || 0) > (existing.prices?.length || 0))) {
+            candidateMap.set(key, p);
+        }
+    };
+
+    // 1. Scan in-memory cache (0ms)
+    const allTokens = [
+        ...spec.partNoCandidates,
+        ...spec.partNoPrefixes,
+        ...spec.partNoSubstrings,
+        ...spec.descIlikeTerms
+    ].map(t => t.toLowerCase()).filter(t => t.length >= 2);
+
+    const compiledRegexes: RegExp[] = [];
+    for (const pat of spec.descRegexPatterns) {
+        try { compiledRegexes.push(new RegExp(pat, 'i')); } catch (_) {}
+    }
+    if (spec.specSizePattern) {
+        try { compiledRegexes.push(new RegExp(spec.specSizePattern, 'i')); } catch (_) {}
+    }
+
+    for (const p of productCacheByPartNo.values()) {
+        if ((p as any).isHydratedStub && (!p.prices || p.prices.length === 0)) continue;
+        const pNo = (p.partNo || '').toLowerCase();
+        const desc = (p.description || '').toLowerCase();
+        const hit =
+            spec.partNoCandidates.some(c => pNo === c.toLowerCase()) ||
+            spec.partNoPrefixes.some(pre => pNo.startsWith(pre.toLowerCase())) ||
+            spec.partNoSubstrings.some(sub => sub.length >= 3 && pNo.includes(sub.toLowerCase())) ||
+            compiledRegexes.some(rx => rx.test(desc) || rx.test(pNo)) ||
+            allTokens.some(t => pNo.includes(t) || desc.includes(t));
+        if (hit) {
+            addProduct(p);
+            if (candidateMap.size >= 80) break;
+        }
+    }
+
+    if (!supabase) return Array.from(candidateMap.values());
+
+    // 2. Targeted parallel queries against local Supabase `products` table (never external web!)
+    const SELECT_COLS = 'id,partNo,description,uom,weight,hsn_code,prices,image_url';
+    const tasks: Promise<void>[] = [];
+
+    const runQuery = async (promiseLike: PromiseLike<{ data: any[] | null; error: any }>) => {
+        try {
+            const { data, error } = await promiseLike;
+            if (!error && data && Array.isArray(data)) {
+                for (const row of data) {
+                    const mapped = mapFromSupabase('products', row) as Product;
+                    cacheProductLocally(mapped, false);
+                    addProduct(mapped);
+                }
+            }
+        } catch (_) {}
+    };
+
+    // 2a. Exact partNo candidates (includes raw, 00-padded, U100-suffixed)
+    const exactList = Array.from(new Set(spec.partNoCandidates.map(s => s.trim()).filter(Boolean))).slice(0, 20);
+    if (exactList.length > 0) {
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).in('partNo', exactList).limit(25)
+        ));
+    }
+
+    // 2b. Prefix partNo queries (fast index scan)
+    const prefixes = Array.from(new Set(spec.partNoPrefixes.map(s => s.trim()).filter(s => s.length >= 2))).slice(0, 8);
+    for (const pre of prefixes) {
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).ilike('partNo', `${pre}%`).limit(35)
+        ));
+    }
+
+    // 2c. Substring partNo queries (incomplete trailing/middle partNo)
+    const subs = Array.from(new Set(spec.partNoSubstrings.map(s => s.trim()).filter(s => s.length >= 4))).slice(0, 4);
+    for (const sub of subs) {
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).ilike('partNo', `%${sub}%`).limit(30)
+        ));
+    }
+
+    // 2d. Spec / Brand / Typo-corrected description regex queries
+    const regexes = Array.from(new Set(spec.descRegexPatterns.filter(Boolean))).slice(0, 4);
+    for (const pat of regexes) {
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).filter('description', 'imatch', pat).limit(40)
+        ));
+    }
+
+    // 2e. Description keyword ilike fallbacks
+    const ilikes = Array.from(new Set(spec.descIlikeTerms.map(s => s.trim()).filter(s => s.length >= 2))).slice(0, 4);
+    for (const term of ilikes) {
+        tasks.push(runQuery(
+            supabase.from('products').select(SELECT_COLS).ilike('description', `%${term}%`).limit(35)
+        ));
+    }
+
+    // 2f. Dedicated Shielded rule queries: LIYCY first + 110 CY fallback
+    if (spec.includeLiYCY) {
+        let q = supabase.from('products').select(SELECT_COLS).ilike('description', '%LIYCY%');
+        if (spec.specSizePattern) {
+            q = q.filter('description', 'imatch', spec.specSizePattern);
+        }
+        tasks.push(runQuery(q.limit(40)));
+
+        // Also fetch broader LIYCY matches if size regex is too strict
+        if (spec.specSizePattern) {
+            tasks.push(runQuery(
+                supabase.from('products').select(SELECT_COLS).ilike('description', '%LIYCY%').limit(35)
+            ));
+        }
+    }
+
+    if (spec.include110CY) {
+        let q = supabase.from('products').select(SELECT_COLS).filter('description', 'imatch', '110\\s*CY');
+        if (spec.specSizePattern) {
+            q = q.filter('description', 'imatch', spec.specSizePattern);
+        }
+        tasks.push(runQuery(q.limit(40)));
+
+        if (spec.specSizePattern) {
+            tasks.push(runQuery(
+                supabase.from('products').select(SELECT_COLS).filter('description', 'imatch', '110\\s*CY').limit(35)
+            ));
+        }
+    }
+
+    await Promise.race([
+        Promise.all(tasks),
+        new Promise<void>(resolve => setTimeout(resolve, 10000))
+    ]);
+
+    return Array.from(candidateMap.values());
 }
 
 export async function bulkFetchProducts(partNos: string[]) {
