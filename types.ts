@@ -72,6 +72,10 @@ export interface Product {
   plant: Plant | '';
   weight: number; // kg/m
   imageUrl?: string;
+  optionGroupId?: string;
+  optionLabel?: string;
+  isAlternate?: boolean;
+  isSelectedOption?: boolean;
 }
 
 export interface QuotationItem {
@@ -91,6 +95,10 @@ export interface QuotationItem {
     airFreightLeadTime: string;
   };
   imageUrl?: string;
+  optionGroupId?: string;
+  optionLabel?: string;
+  isAlternate?: boolean;
+  isSelectedOption?: boolean;
 }
 
 export type PaymentTerm = typeof PAYMENT_TERMS[number];

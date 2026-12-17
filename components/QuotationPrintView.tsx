@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import type { Quotation, Customer, SalesPerson, PreparedBy, PrintImageSize } from '../types';
 import { PREPARED_BY_LIST } from '../constants';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
+import { computeQuotationDisplayGroups, isQuotationItemActive } from '../utils/alternateParts';
 import { ImageZoomModal } from './ImageZoomModal';
 
 interface QuotationPrintViewProps {
@@ -58,8 +59,11 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
         xl: { img: 'w-28 h-28', th: 'w-32' },
     };
     const currentSize = imageSizeConfig[imageSize];
+    const { slLabels, multiOptionGroups } = computeQuotationDisplayGroups(quotation.details || []);
+    const hasAlternateGroups = multiOptionGroups.length > 0;
 
     const subTotal = (quotation.details || []).reduce((sum, item) => {
+        if (!isQuotationItemActive(item)) return sum;
         const unitPrice = item.price * (1 - (parseFloat(String(item.discount)) || 0) / 100);
         return sum + (unitPrice * item.moq);
     }, 0);
@@ -143,6 +147,8 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                         </thead>
                         <tbody className="divide-y divide-slate-200 bg-white">
                             {(quotation.details || []).map((item, index) => {
+                                const isActiveOpt = isQuotationItemActive(item);
+                                const slLabel = slLabels[index] || String(index + 1);
                                 const unitPrice = item.price * (1 - (parseFloat(String(item.discount)) || 0) / 100);
                                 const amount = unitPrice * item.moq;
                                 const partNoUrl = getPartNoLink(item.partNo);
@@ -156,8 +162,15 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                     (item.productId ? productImageMap.get(String(item.productId)) : undefined)
                                 ) : undefined);
                                 return (
-                                    <tr key={index} className="divide-x divide-slate-200 hover:bg-slate-50 transition-colors">
-                                        <td className="p-2 text-center text-slate-500 font-medium">{index + 1}</td>
+                                    <tr key={index} className={`divide-x divide-slate-200 transition-colors ${!isActiveOpt ? 'bg-slate-50/80 text-slate-400' : 'hover:bg-slate-50'}`}>
+                                        <td className="p-2 text-center font-medium">
+                                            <div className={isActiveOpt ? 'text-slate-700 font-bold' : 'text-slate-400'}>{slLabel}</div>
+                                            {hasAlternateGroups && slLabel.length > 1 && (
+                                                <span className={`inline-block mt-0.5 text-[7px] font-bold uppercase px-1 rounded ${isActiveOpt ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                                                    {isActiveOpt ? 'Selected' : 'Alternate'}
+                                                </span>
+                                            )}
+                                        </td>
                                         {showImages && (
                                             <td className="p-2 text-center align-middle">
                                                 {effectiveImageUrl ? (
@@ -181,7 +194,7 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                                 )}
                                             </td>
                                         )}
-                                        <td className="p-2 text-slate-700">
+                                        <td className={`p-2 ${isActiveOpt ? 'text-slate-700' : 'text-slate-500'}`}>
                                             {partNoUrl ? (
                                                 <a href={partNoUrl} target="_blank" rel="noopener noreferrer" className="text-slate-700 hover:underline">
                                                     {item.partNo}
@@ -190,12 +203,12 @@ export const QuotationPrintView: React.FC<QuotationPrintViewProps> = ({ quotatio
                                                 item.partNo
                                             )}
                                         </td>
-                                        <td className="p-2 text-slate-700">{item.description}</td>
+                                        <td className={`p-2 ${isActiveOpt ? 'text-slate-700' : 'text-slate-500'}`}>{item.description}</td>
                                         <td className="p-2 text-center text-slate-700">{item.moq}</td>
                                         <td className="p-2 text-center text-slate-700">{item.req}</td>
                                         <td className="p-2 text-center text-slate-700">{item.uom}</td>
                                         <td className="p-2 text-right text-slate-700">{unitPrice.toFixed(2)}</td>
-                                        <td className="p-2 text-right text-slate-700">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className={`p-2 text-right ${isActiveOpt ? 'text-slate-700' : 'text-slate-400 line-through'}`}>{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                         <td className="p-2 text-center">
                                             <span className="text-[9px] text-slate-700">
                                                 {item.stockStatus}

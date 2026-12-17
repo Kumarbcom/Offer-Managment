@@ -1,4 +1,5 @@
 import { Quotation, QuotationItem } from '../types';
+import { isQuotationItemActive } from './alternateParts';
 
 export interface QuotationFinancialTotals {
     baseAmount: number;
@@ -49,7 +50,7 @@ export const calculateQuotationTotals = (
     let airFreightAmount = 0;
 
     items.forEach(item => {
-        if (!item) return;
+        if (!item || !isQuotationItemActive(item)) return;
         const discountVal = parseFloat(String(item.discount)) || 0;
         const unitPrice = (Number(item.price) || 0) * (1 - discountVal / 100);
         // Quantity quoted: prefer MOQ, fallback to Req

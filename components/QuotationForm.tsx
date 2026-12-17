@@ -12,6 +12,7 @@ import { QuotationPrintView } from './QuotationPrintView';
 import { QuotationPrintViewDiscounted } from './QuotationPrintViewDiscounted';
 import { QuotationPrintViewWithAirFreight } from './QuotationPrintViewWithAirFreight';
 import { calculateTotalAmount } from '../utils/calc';
+import { computeQuotationDisplayGroups, isQuotationItemActive, applySelectionCodesToQuotation } from '../utils/alternateParts';
 import { AIAssistantPanel, type PrepareQuotationPayload, type UpdateQuotationPayload } from './AIAssistantPanel';
 import { QuotationDiffModal } from './QuotationDiffModal';
 import { useDebounce } from '../hooks/useDebounce';
@@ -1375,6 +1376,57 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
         return { ...prev, details: newDetails };
     });
   };
+  const handleAddAlternateItem = (index: number) => {
+    isDirtyRef.current = true;
+    setFormData(prev => {
+        if (!prev || !prev.details[index]) return prev;
+        const newDetails = [...prev.details];
+        const target = newDetails[index];
+        const groupId = target.optionGroupId && target.optionGroupId.trim()
+            ? target.optionGroupId.trim()
+            : `grp_${Date.now()}_${index}`;
+        newDetails[index] = {
+            ...target,
+            optionGroupId: groupId,
+            isAlternate: target.isAlternate ?? false,
+            isSelectedOption: target.isSelectedOption ?? !target.isAlternate,
+        };
+        let insertAfterIdx = index;
+        for (let i = index + 1; i < newDetails.length; i++) {
+            if (newDetails[i].optionGroupId === groupId) {
+                insertAfterIdx = i;
+            } else {
+                break;
+            }
+        }
+        const altItem: QuotationItem = {
+            ...createEmptyQuotationItem(),
+            req: target.req,
+            moq: target.moq,
+            uom: target.uom,
+            gst: target.gst,
+            optionGroupId: groupId,
+            isAlternate: true,
+            isSelectedOption: false,
+        };
+        newDetails.splice(insertAfterIdx + 1, 0, altItem);
+        return { ...prev, details: newDetails };
+    });
+  };
+  const handleSelectAlternateOption = (index: number) => {
+    isDirtyRef.current = true;
+    setFormData(prev => {
+        if (!prev || !prev.details[index]) return prev;
+        const groupId = prev.details[index].optionGroupId;
+        if (!groupId) return prev;
+        const nextDetails = prev.details.map((it, idx) =>
+            it.optionGroupId === groupId
+                ? { ...it, isSelectedOption: idx === index }
+                : it
+        );
+        return { ...prev, details: nextDetails };
+    });
+  };
   const handleSaveCustomer = async (newCustomer: Customer) => { 
     try {
         await upsertCustomer(newCustomer);
@@ -2186,6 +2238,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       }
 
       const baseTotals = activeQuotation.details.reduce((acc, item) => {
+          if (!isQuotationItemActive(item)) return acc;
           const unitPrice = item.price * (1 - (parseFloat(String(item.discount)) || 0) / 100);
           acc.moq += item.moq || 0;
           acc.req += item.req || 0;
@@ -2204,6 +2257,12 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   }, [formData]);
 
   const selectedSalesPerson = useMemo(() => salesPersons.find(sp => sp.id === formData?.salesPersonId), [salesPersons, formData?.salesPersonId]);
+  const { slLabels: alternateSlLabels, multiOptionGroups: alternateMultiOptionGroups } = useMemo(
+      () => computeQuotationDisplayGroups((displayQuotation || formData)?.details || []),
+      [displayQuotation, formData?.details]
+  );
+  const urlSelParam = useMemo(() => new URLSearchParams(window.location.search).get('sel') || '', []);
+  const [appliedSelParam, setAppliedSelParam] = useState(false);
 
   const handleGridKeyDown = (e: React.KeyboardEvent, index: number, field: string) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') {
@@ -2741,6 +2800,30 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                 </div>
             </div>
 
+            {urlSelParam && alternateMultiOptionGroups.length > 0 && !appliedSelParam && !isReadOnly && (
+                <div className="mt-3 bg-emerald-50 border border-emerald-300 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-center gap-2.5 text-xs text-emerald-950">
+                        <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold uppercase text-[10px]">
+                            Customer Selection Received
+                        </span>
+                        <span>
+                            Link includes selected alternate options: <strong className="font-mono">{urlSelParam}</strong>. Apply to update this quotation before saving.
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            isDirtyRef.current = true;
+                            setFormData(prev => (prev ? applySelectionCodesToQuotation(prev, urlSelParam) : prev));
+                            setAppliedSelParam(true);
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer"
+                    >
+                        Apply Customer Selection
+                    </button>
+                </div>
+            )}
+
             <div className="mt-3 overflow-x-auto">
                 <table className="min-w-full border-collapse border border-slate-300 text-[11px]">
                     <thead className="bg-gradient-to-r from-indigo-600 to-indigo-700 text-white font-bold shadow-sm">
@@ -2822,7 +2905,22 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                             {/* SL No */}
                             <td className={`border-t border-slate-300 p-1 text-center align-top ${isNewlyAdded ? 'bg-emerald-100 text-emerald-950 font-black' : hasAnyChange ? 'bg-amber-100 text-amber-950 font-black' : 'bg-slate-50 text-black'}`}>
                                 <div className="flex flex-col items-center justify-center">
-                                    <span>{index + 1}</span>
+                                    <span>{alternateSlLabels[index] || index + 1}</span>
+                                    {item.optionGroupId && alternateMultiOptionGroups.some(g => g.groupId === item.optionGroupId) && (
+                                        <button
+                                            type="button"
+                                            disabled={isReadOnly}
+                                            onClick={() => handleSelectAlternateOption(index)}
+                                            title={isQuotationItemActive(item) ? 'Active option included in Offer Total' : 'Click to make this the active selected option'}
+                                            className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-tight transition-colors ${
+                                                isQuotationItemActive(item)
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200'
+                                            } ${isReadOnly ? 'cursor-default' : 'cursor-pointer'}`}
+                                        >
+                                            {isQuotationItemActive(item) ? 'Selected' : 'Alternate'}
+                                        </button>
+                                    )}
                                     {isNewlyAdded && (
                                         <span className="text-[8px] bg-emerald-600 text-white font-black px-1 rounded-xs uppercase leading-tight mt-0.5 shadow-2xs">NEW</span>
                                     )}
@@ -3030,6 +3128,14 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                                     <div className="flex items-center justify-center">
                                         <button type="button" onClick={() => handleInsertItem(index)} className="text-blue-500 hover:text-blue-700 hover:scale-110 transition-all p-0.5" title="Insert Below">
                                             <Icons.Insert />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAddAlternateItem(index)}
+                                            className="ml-1 px-1 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition-all"
+                                            title="Add Alternate Option for this item"
+                                        >
+                                            +Alt
                                         </button>
                                         {(item.productId > 0 || Boolean(item.partNo && item.partNo.trim())) && (
                                             <button type="button" onClick={async () => {
