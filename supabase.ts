@@ -56,6 +56,32 @@ const isUuid = (id: unknown): boolean => {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 };
 
+// Local fallback mirror for per-user email permissions (survives even if DB table lacks email_permissions column)
+const USER_EMAIL_PERMS_STORAGE_KEY = 'siddhi_user_email_permissions';
+
+function getLocalUserEmailPermsMap(): Record<string, any> {
+    if (typeof window === 'undefined') return {};
+    try {
+        const raw = localStorage.getItem(USER_EMAIL_PERMS_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveLocalUserEmailPerms(name: string, perms: any) {
+    if (typeof window === 'undefined' || !name) return;
+    try {
+        const current = getLocalUserEmailPermsMap();
+        if (perms) {
+            current[name] = perms;
+        } else {
+            delete current[name];
+        }
+        localStorage.setItem(USER_EMAIL_PERMS_STORAGE_KEY, JSON.stringify(current));
+    } catch {}
+}
+
 export const mapToSupabase = (tableName: TableName, item: any): any => {
     if (!item) return null;
     
@@ -126,32 +152,6 @@ export const mapToSupabase = (tableName: TableName, item: any): any => {
         }
         return payload;
     }
-// Local fallback mirror for per-user email permissions (survives even if DB table lacks email_permissions column)
-const USER_EMAIL_PERMS_STORAGE_KEY = 'siddhi_user_email_permissions';
-
-function getLocalUserEmailPermsMap(): Record<string, any> {
-    if (typeof window === 'undefined') return {};
-    try {
-        const raw = localStorage.getItem(USER_EMAIL_PERMS_STORAGE_KEY);
-        return raw ? JSON.parse(raw) : {};
-    } catch {
-        return {};
-    }
-}
-
-function saveLocalUserEmailPerms(name: string, perms: any) {
-    if (typeof window === 'undefined' || !name) return;
-    try {
-        const current = getLocalUserEmailPermsMap();
-        if (perms) {
-            current[name] = perms;
-        } else {
-            delete current[name];
-        }
-        localStorage.setItem(USER_EMAIL_PERMS_STORAGE_KEY, JSON.stringify(current));
-    } catch {}
-}
-
     if (tableName === 'users') {
         if (item.emailPermissions !== undefined) {
             saveLocalUserEmailPerms(item.name, item.emailPermissions);
