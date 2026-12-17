@@ -12,6 +12,7 @@ interface QuotationSuccessModalProps {
   salesPerson: SalesPerson | null;
   onPrint: (type: 'standard' | 'discounted' | 'withAirFreight') => void;
   onExportExcel: (type: 'standard' | 'discounted' | 'withAirFreight') => void;
+  onOpenComparison?: () => void;
 }
 
 export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
@@ -23,8 +24,9 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
   salesPerson,
   onPrint,
   onExportExcel,
+  onOpenComparison,
 }) => {
-  const [outputType, setOutputType] = useState<'standard' | 'discounted' | 'withAirFreight'>('standard');
+  const [outputType, setOutputType] = useState<'standard' | 'discounted' | 'withAirFreight' | 'comparison'>('standard');
   const [copiedLink, setCopiedLink] = useState(false);
   const [includeComparison, setIncludeComparison] = useState(false);
 
@@ -141,7 +143,7 @@ SIDDHI KABEL CORPORATION PVT LTD`;
 
           <div className="space-y-2">
             <p className="text-gray-500 text-xs uppercase font-bold">Select Output Type:</p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${isRevision ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
               <button
                 onClick={() => setOutputType('standard')}
                 className={`py-1.5 px-1 text-[10px] font-bold rounded-md border transition-all ${outputType === 'standard' ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
@@ -160,22 +162,39 @@ SIDDHI KABEL CORPORATION PVT LTD`;
               >
                 Air Freight
               </button>
+              {isRevision && (
+                <button
+                  onClick={() => {
+                    setOutputType('comparison');
+                    setIncludeComparison(true);
+                  }}
+                  className={`py-1.5 px-1 text-[10px] font-bold rounded-md border transition-all ${outputType === 'comparison' ? 'bg-amber-500 border-amber-500 text-slate-950 font-black shadow-md' : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'}`}
+                >
+                  Comparison
+                </button>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
-              onClick={() => onPrint(outputType)}
+              onClick={() => {
+                if (outputType === 'comparison') {
+                  onOpenComparison?.();
+                } else {
+                  onPrint(outputType);
+                }
+              }}
               className="bg-gray-800 hover:bg-gray-900 text-white font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
               </svg>
-              Print Preview
+              {outputType === 'comparison' ? 'View Diff Sheet' : 'Print Preview'}
             </button>
 
             <button
-              onClick={() => onExportExcel(outputType)}
+              onClick={() => onExportExcel(outputType === 'comparison' ? 'standard' : outputType)}
               className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

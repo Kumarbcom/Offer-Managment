@@ -7,7 +7,6 @@ import { CustomerSearchModal } from './CustomerSearchModal';
 import { ProductAddModal } from './ProductAddModal';
 import { ProductSearchModal } from './ProductSearchModal';
 import { QuotationSuccessModal } from './QuotationSuccessModal';
-import { ShareModal } from './ShareModal';
 import { SearchableSelect } from './common/SearchableSelect';
 import { QuotationPrintView } from './QuotationPrintView';
 import { QuotationPrintViewDiscounted } from './QuotationPrintViewDiscounted';
@@ -215,7 +214,6 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
     currentUser?.role === 'Customer' ? 'standard' : 'none'
   );
   const [successModalData, setSuccessModalData] = useState<Quotation | null>(null);
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [printWithImages, setPrintWithImages] = useState(false);
   const [printImageSize, setPrintImageSize] = useState<PrintImageSize>('md');
   
@@ -2400,14 +2398,14 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                        </ActionButton>
                    )}
                    {(!isReadOnly || userRole === 'Sales Person') && (
-                       <ActionButton onClick={() => setIsAIPanelOpen(true)} title="Siddhi Local AI Assistant (Part Search / Gmail / Outlook / PDF / Quotation)" className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-purple-200">
+                       <ActionButton onClick={() => setIsAIPanelOpen(true)} title="Siddhi Local AI Assistant (Part Search / PDF / Excel / Quotation)" className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-purple-200">
                            <Icons.Sparkles /><span>AI Assist</span>
                        </ActionButton>
                    )}
                    {!isReadOnly && (
                        <ActionButton 
                            onClick={handleSubmit} 
-                           title={isSubmitting ? "Saving..." : "Save Quotation"} 
+                           title={isSubmitting ? "Saving..." : "Save & Share Quotation"} 
                            disabled={isSubmitting}
                            
                        >
@@ -2416,19 +2414,9 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                            ) : (
                                <Icons.Save />
                            )}
-                           <span className="text-indigo-950 font-bold">{isSubmitting ? "Saving..." : "Save"}</span>
+                           <span className="text-indigo-950 font-bold">{isSubmitting ? "Saving..." : "Save & Share"}</span>
                        </ActionButton>
                    )}
-                   {(formData?.id && formData.id > 0) ? (
-                       <ActionButton 
-                           onClick={() => setIsShareModalOpen(true)} 
-                           title="Share via Email or WhatsApp"
-                           className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200"
-                       >
-                           <Icons.Share />
-                           <span>Share</span>
-                       </ActionButton>
-                   ) : null}
 
                    {/* GST Added Toggle */}
                    <button
@@ -3237,17 +3225,8 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
          salesPerson={salesPersons.find(sp => sp.id === successModalData?.salesPersonId) || null}
          onPrint={(type) => { setSuccessModalData(null); handlePreview(type); }}
          onExportExcel={(type) => { handleExportExcel(type); }}
+         onOpenComparison={() => { setSuccessModalData(null); setIsDiffModalOpen(true); }}
       />
-      {formData?.id && formData.id > 0 && (
-          <ShareModal 
-            isOpen={isShareModalOpen}
-            onClose={() => setIsShareModalOpen(false)}
-            quotation={formData}
-            salesPerson={selectedSalesPerson || null}
-            quotations={quotations || []}
-            customerName={selectedCustomerObj?.name || 'Customer'}
-          />
-      )}
       {formData && formData.id > 0 && (
           <QuotationDiffModal 
             isOpen={isDiffModalOpen}
