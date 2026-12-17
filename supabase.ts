@@ -56,32 +56,6 @@ const isUuid = (id: unknown): boolean => {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 };
 
-// Local fallback mirror for per-user email permissions (survives even if DB table lacks email_permissions column)
-const USER_EMAIL_PERMS_STORAGE_KEY = 'siddhi_user_email_permissions';
-
-function getLocalUserEmailPermsMap(): Record<string, any> {
-    if (typeof window === 'undefined') return {};
-    try {
-        const raw = localStorage.getItem(USER_EMAIL_PERMS_STORAGE_KEY);
-        return raw ? JSON.parse(raw) : {};
-    } catch {
-        return {};
-    }
-}
-
-function saveLocalUserEmailPerms(name: string, perms: any) {
-    if (typeof window === 'undefined' || !name) return;
-    try {
-        const current = getLocalUserEmailPermsMap();
-        if (perms) {
-            current[name] = perms;
-        } else {
-            delete current[name];
-        }
-        localStorage.setItem(USER_EMAIL_PERMS_STORAGE_KEY, JSON.stringify(current));
-    } catch {}
-}
-
 export const mapToSupabase = (tableName: TableName, item: any): any => {
     if (!item) return null;
     
@@ -153,9 +127,6 @@ export const mapToSupabase = (tableName: TableName, item: any): any => {
         return payload;
     }
     if (tableName === 'users') {
-        if (item.emailPermissions !== undefined) {
-            saveLocalUserEmailPerms(item.name, item.emailPermissions);
-        }
         const payload: any = {
             name: item.name,
             password: item.password,
@@ -381,14 +352,12 @@ export const mapFromSupabase = (tableName: TableName, item: any): any => {
     if (tableName === 'users') {
         const rawRole = item.role || '';
         const isCustomer = rawRole.startsWith('Customer:');
-        const localPerms = item.name ? getLocalUserEmailPermsMap()[item.name] : undefined;
         return {
             id: item.id ? Number(item.id) : undefined,
             name: item.name,
             password: item.password,
             role: isCustomer ? 'Customer' : rawRole,
-            customerId: isCustomer ? Number(rawRole.split(':')[1]) : undefined,
-            emailPermissions: item.email_permissions || item.emailPermissions || localPerms
+            customerId: isCustomer ? Number(rawRole.split(':')[1]) : undefined
         };
     }
 

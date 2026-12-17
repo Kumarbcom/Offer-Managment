@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { View, SalesPerson, Customer, Product, Quotation, QuotationItem, User, QuotationStatus } from './types';
 import { useOnlineStorage } from './hooks/useOnlineStorage';
 import { isDataSaverEnabled, setDataSaverEnabled } from './supabase';
-import { clearAllEmailTokens } from './utils/secureTokenStorage';
 import type { PrepareQuotationPayload, UpdateQuotationPayload } from './components/AIAssistantPanel';
 import { Login } from './components/Login';
 import { PasswordChangeModal } from './components/PasswordChangeModal';
@@ -24,34 +23,6 @@ const CalendarView = React.lazy(() => import('./components/CalendarView').then(m
 const UserManual = React.lazy(() => import('./components/UserManual').then(m => ({ default: m.UserManual })));
 const StorageManager = React.lazy(() => import('./components/StorageManager').then(m => ({ default: m.StorageManager })));
 const AIAssistantPanel = React.lazy(() => import('./components/AIAssistantPanel').then(m => ({ default: m.AIAssistantPanel })));
-
-const OutlookOAuthCallbackHandler: React.FC = () => {
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const payload = {
-      type: 'siddhi_outlook_oauth_callback',
-      code: params.get('code') || '',
-      state: params.get('state') || '',
-      error: params.get('error') || '',
-      errorDescription: params.get('error_description') || ''
-    };
-    try {
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(payload, window.location.origin);
-      }
-    } catch (_) {}
-    window.close();
-  }, []);
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-700 p-6 text-center">
-      <div className="bg-white p-6 rounded-xl shadow-md border border-slate-200 max-w-sm">
-        <div className="text-sm font-bold text-slate-900">Outlook Authorization Complete</div>
-        <p className="text-xs text-slate-500 mt-1">You can close this window if it does not close automatically.</p>
-      </div>
-    </div>
-  );
-};
 
 const ViewLoadingFallback = () => (
   <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh] p-8 text-center animate-pulse">
@@ -173,7 +144,6 @@ export const App = () => {
   };
 
   const handleLogout = () => {
-    clearAllEmailTokens();
     setCurrentUser(null);
     try { sessionStorage.removeItem('active_user'); } catch (e) {}
     setView('dashboard');
@@ -254,15 +224,6 @@ export const App = () => {
     }
     return null;
   })();
-
-  const isOutlookOAuthCallback = (() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('oauth_callback') === 'outlook';
-  })();
-
-  if (isOutlookOAuthCallback) {
-    return <OutlookOAuthCallbackHandler />;
-  }
 
   if (customerResponseParams) {
     return (

@@ -130,6 +130,16 @@ export function extractTechSpecs(rawText: string) {
       if (wordsSpec) {
         cores = wordsSpec[1];
         crossSection = wordsSpec[2].replace(',', '.');
+      } else if (/\bSINGLE\s*CORE\b/i.test(foldedUpper)) {
+        cores = '1';
+        const csSq = foldedUpper.match(/\b(\d+(?:[.,]\d+)?)\s*(?:SQ\.?\s*MM|SQMM|MM2|MM²)\b/) || foldedUpper.match(/\b(\d+(?:[.,]\d+)?)\s+(?=SINGLE\s*CORE)/);
+        if (csSq) crossSection = csSq[1].replace(',', '.');
+      } else {
+        const revSpec = foldedUpper.match(/\b(\d+(?:[.,]\d+)?)\s*(?:SQ\.?\s*MM|SQMM|MM2|MM²)\b.*?\b(\d+)\s*CORES?\b/);
+        if (revSpec) {
+          cores = revSpec[2];
+          crossSection = revSpec[1].replace(',', '.');
+        }
       }
     }
   }
@@ -149,11 +159,13 @@ export function extractTechSpecs(rawText: string) {
   const rawTokens = text.split(/[\s,;/]+/).map(t => t.trim()).filter(Boolean);
   const partNoTokens: string[] = [];
   for (const tok of rawTokens) {
+    // Skip decimals like 50.00 or 0.75 so they never become fake part numbers like "5000"
+    if (/^\d+[.,]\d+$/.test(tok)) continue;
     const cleanTok = tok.replace(/[^A-Za-z0-9]/g, '');
     if (!cleanTok) continue;
-    // Looks like part number: >=3 digits or starts with 45/46 or digits+U100/S/A etc., avoid matching pure voltage like 1100V or size 0.75
+    // Looks like part number: >=3 digits or starts with 45/46 or digits+U100/S/A etc., avoid matching pure voltage like 1100V or year
     if (
-      (/^\d{3,12}([A-Za-z]\d{1,4})?$/.test(cleanTok) && !/^(110|220|230|300|415|500|600|1000|1100)$/.test(cleanTok)) ||
+      (/^\d{3,12}([A-Za-z]\d{1,4})?$/.test(cleanTok) && !/^(110|220|230|300|415|450|500|600|750|1000|1100|202\d)$/.test(cleanTok)) ||
       (/^[A-Za-z]{0,2}\d{4,10}[A-Za-z0-9]*$/.test(cleanTok))
     ) {
       if (!partNoTokens.includes(cleanTok)) partNoTokens.push(cleanTok);
@@ -161,7 +173,11 @@ export function extractTechSpecs(rawText: string) {
   }
 
   // Detect series tokens present
-  const seriesTokens = KNOWN_SERIES.filter(s => foldedUpper.includes(s) && s !== 'LAPP');
+  const foldedNormalizedSeries = foldedUpper.replace(/\b100\s*I\b/g, '100 I');
+  const seriesTokens = KNOWN_SERIES.filter(s => foldedNormalizedSeries.includes(s) && s !== 'LAPP');
+  if (/\b100\s*I\b/.test(foldedUpper) && !seriesTokens.includes('100 I')) {
+    seriesTokens.push('100 I');
+  }
 
   // Detect color
   let detectedColor: string | undefined;
@@ -489,10 +505,23 @@ function scoreLocalCandidates(
         reasons.push(`Series: ${s}`);
       }
     }
+
+    // Color matching (supports full words & Lapp catalog codes like RD, BK, BU, GY, GNYE)
     if (parsed.detectedColor) {
-      if (new RegExp(`\\b${parsed.detectedColor}\\b`, 'i').test(descNorm)) {
-        score += 10;
-        reasons.push(`Color: ${parsed.detectedColor}`);
+      const requestedAliases = COLOR_MAP[parsed.detectedColor] || [parsed.detectedColor.toLowerCase()];
+      const matchesColor = requestedAliases.some(a => new RegExp(`\\b${a}\\b`, 'i').test(descNorm));
+      if (matchesColor) {
+        score += 18;
+        reasons.push(`Color match: ${parsed.detectedColor}`);
+      } else {
+        // Penalize when catalog explicitly specifies a conflicting color code (e.g. BK when RED was requested)
+        const hasConflictingColor = Object.entries(COLOR_MAP).some(([code, aliases]) => {
+          if (code === parsed.detectedColor) return false;
+          return aliases.some(a => new RegExp(`\\b${a}\\b`, 'i').test(descNorm));
+        });
+        if (hasConflictingColor) {
+          score -= 15;
+        }
       }
     }
 

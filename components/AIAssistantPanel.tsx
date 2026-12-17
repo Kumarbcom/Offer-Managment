@@ -14,22 +14,7 @@ import {
   type MatchResult,
   type CandidateMatch
 } from '../utils/productMatcher';
-import { parseEnquiryAttachmentFile, parseEnquiryBufferByName } from '../utils/attachmentParser';
-import {
-  connectGmailOAuth,
-  connectOutlookOAuth,
-  searchGmailEnquiries,
-  searchOutlookEnquiries,
-  downloadGmailAttachment,
-  downloadOutlookAttachment,
-  getActiveEmailSessionStatus,
-  disconnectEmailSession,
-  checkAccountEmailPermission,
-  getOAuthClientConfig,
-  saveOAuthClientConfig,
-  type EmailEnquiryMessage,
-  type EmailAttachmentMeta
-} from '../utils/emailEnquiryService';
+import { parseEnquiryAttachmentFile } from '../utils/attachmentParser';
 import { logQuotationActivity, getQuotationActivityLogs } from '../utils/activityLogger';
 import { getPriceForDate } from '../utils/priceUtils';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
@@ -61,7 +46,7 @@ interface AIAssistantPanelProps {
   onUpdateExistingQuotation?: (payload: UpdateQuotationPayload) => void;
 }
 
-type AssistantTab = 'part-search' | 'gmail' | 'outlook' | 'upload' | 'logs' | 'settings';
+type AssistantTab = 'part-search' | 'upload' | 'logs' | 'settings';
 
 interface EditableExtractedRow extends ExtractedRequirement {
   _rowId: string;
@@ -88,12 +73,13 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AssistantTab>('part-search');
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
+  const [enableOllama, setEnableOllama] = useState(getOllamaConfig().enableOllama);
   const [ollamaEndpoint, setOllamaEndpoint] = useState(getOllamaConfig().endpoint);
   const [ollamaModel, setOllamaModel] = useState(getOllamaConfig().model);
 
   // Stage state: 'input' -> 'extracted' (Edit Part No/Desc/Qty) -> 'matched' (Match Products + Prepare/Update Quotation)
   const [workflowStage, setWorkflowStage] = useState<'input' | 'extracted' | 'matched'>('input');
-  const [sourceLabel, setSourceLabel] = useState<'Ollama' | 'Local Parser' | 'Gmail' | 'Outlook' | 'PDF' | 'Excel' | 'Catalog' | 'Manual'>('Catalog');
+  const [sourceLabel, setSourceLabel] = useState<'Siddhi Local Brain' | 'Ollama' | 'Local Parser' | 'PDF' | 'Excel' | 'Catalog' | 'Manual'>('Catalog');
   const [sourceText, setSourceText] = useState('');
   const [extractionEngineNote, setExtractionEngineNote] = useState<string | null>(null);
   const [extractedRows, setExtractedRows] = useState<EditableExtractedRow[]>([]);
@@ -102,18 +88,6 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
   // Tab 1: Product Part Number Search
   const [partQuery, setPartQuery] = useState('');
   const [partQty, setPartQty] = useState(1);
-
-  // Tab 2 & 3: Gmail & Outlook Enquiries
-  const [gmailConnectedEmail, setGmailConnectedEmail] = useState<string | null>(null);
-  const [outlookConnectedEmail, setOutlookConnectedEmail] = useState<string | null>(null);
-  const [emailSearchQuery, setEmailSearchQuery] = useState('enquiry OR quotation OR cable OR lapp');
-  const [emailResults, setEmailResults] = useState<EmailEnquiryMessage[]>([]);
-  const [selectedEmail, setSelectedEmail] = useState<EmailEnquiryMessage | null>(null);
-
-  // OAuth Config state
-  const [googleClientId, setGoogleClientId] = useState(getOAuthClientConfig().googleClientId);
-  const [outlookClientId, setOutlookClientId] = useState(getOAuthClientConfig().outlookClientId);
-  const [outlookTenantId, setOutlookTenantId] = useState(getOAuthClientConfig().outlookTenantId);
 
   // Quotation Target State (Prepare New vs Update Existing)
   const [targetAction, setTargetAction] = useState<'new' | 'existing'>(
@@ -136,22 +110,16 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  const gmailPerm = checkAccountEmailPermission(currentUser, 'gmail');
-  const outlookPerm = checkAccountEmailPermission(currentUser, 'outlook');
-
-  const refreshStatusAndLogs = async () => {
-    const [oStatus, emailSessions, logs] = await Promise.all([
-      checkOllamaStatus(),
-      getActiveEmailSessionStatus(currentUser),
-      getQuotationActivityLogs()
-    ]);
-    setOllamaStatus(oStatus);
-    if (oStatus.connected && oStatus.selectedModel) {
-      setOllamaModel(oStatus.selectedModel);
-    }
-    setGmailConnectedEmail(emailSessions.gmail ? (emailSessions.gmail.accountEmail || 'Connected') : null);
-    setOutlookConnectedEmail(emailSessions.outlook ? (emailSessions.outlook.accountEmail || 'Connected') : null);
+  const refreshStatusAndLogs = async (forceOllamaCheck = false) => {
+    const logs = await getQuotationActivityLogs();
     setActivityLogs(logs);
+    if (enableOllama || forceOllamaCheck) {
+      const oStatus = await checkOllamaStatus();
+      setOllamaStatus(oStatus);
+      if (oStatus.connected && oStatus.selectedModel) {
+        setOllamaModel(oStatus.selectedModel);
+      }
+    }
   };
 
   useEffect(() => {
@@ -243,7 +211,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
 
       await logQuotationActivity(currentUser, {
         action: 'product_search',
-        source: ollamaStatus?.connected ? 'Ollama' : 'Catalog',
+        source: (enableOllama && ollamaStatus?.connected) ? 'Ollama' : 'Siddhi Local Brain',
         summary: `Part No Search "${partQuery.trim()}" → ${res.candidates.length} local match(es) (${res.status})`
       });
     } catch (e: any) {
@@ -253,83 +221,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
     }
   };
 
-  // 2 & 3. GMAIL / OUTLOOK OAUTH & ENQUIRY SEARCH
-  const handleConnectEmail = async (provider: 'gmail' | 'outlook') => {
-    setError(null);
-    setIsProcessing(true);
-    try {
-      if (provider === 'gmail') {
-        const tok = await connectGmailOAuth(currentUser, googleClientId);
-        setGmailConnectedEmail(tok.accountEmail || 'Connected');
-        setStatusMessage(`Authorized Gmail (${tok.accountEmail || 'read-only'}). Token encrypted in session.`);
-      } else {
-        const tok = await connectOutlookOAuth(currentUser, outlookClientId, outlookTenantId);
-        setOutlookConnectedEmail(tok.accountEmail || 'Connected');
-        setStatusMessage(`Authorized Outlook (${tok.accountEmail || 'read-only'}). Token encrypted in session.`);
-      }
-    } catch (e: any) {
-      setError(e?.message || `Failed to authorize ${provider}.`);
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleDisconnectEmail = async (provider: 'gmail' | 'outlook') => {
-    await disconnectEmailSession(currentUser, provider);
-    if (provider === 'gmail') setGmailConnectedEmail(null);
-    else setOutlookConnectedEmail(null);
-    setEmailResults([]);
-    setSelectedEmail(null);
-    setStatusMessage(`Disconnected & purged encrypted ${provider} token.`);
-  };
-
-  const handleSearchEmails = async (provider: 'gmail' | 'outlook') => {
-    setError(null);
-    setIsProcessing(true);
-    setSelectedEmail(null);
-    try {
-      const msgs = provider === 'gmail'
-        ? await searchGmailEnquiries(currentUser, emailSearchQuery, 15)
-        : await searchOutlookEnquiries(currentUser, emailSearchQuery, 15);
-      setEmailResults(msgs);
-      if (msgs.length === 0) {
-        setStatusMessage(`No ${provider} enquiries matched "${emailSearchQuery}".`);
-      } else {
-        setStatusMessage(`Found ${msgs.length} ${provider} enquiry email(s). Select one to extract.`);
-      }
-    } catch (e: any) {
-      setError(e?.message || `Failed to search ${provider} enquiries.`);
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleExtractFromEmail = async (email: EmailEnquiryMessage, attachment?: EmailAttachmentMeta) => {
-    setError(null);
-    setIsProcessing(true);
-    try {
-      let textToExtract = `Subject: ${email.subject}\nFrom: ${email.from}\n\n${email.bodyText}`;
-      let src: 'Gmail' | 'Outlook' = email.provider === 'gmail' ? 'Gmail' : 'Outlook';
-
-      if (attachment) {
-        const buffer = email.provider === 'gmail'
-          ? await downloadGmailAttachment(currentUser, email.id, attachment.id)
-          : await downloadOutlookAttachment(currentUser, email.id, attachment.id);
-        const parsedAtt = await parseEnquiryBufferByName(buffer, attachment.fileName, attachment.mimeType);
-        textToExtract = `Attachment: ${attachment.fileName}\nEmail Subject: ${email.subject}\n\n${parsedAtt.extractedText}`;
-      }
-
-      setSourceLabel(src);
-      setSourceText(textToExtract);
-      await runExtractionPipeline(textToExtract, src);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to read email/attachment.');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  // 4. UPLOAD PDF / EXCEL / TEXT ENQUIRY
+  // UPLOAD PDF / EXCEL / TEXT ENQUIRY
   const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -375,8 +267,8 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
     }
   };
 
-  // 5. EXTRACT ENQUIRY DETAILS (Siddhi AI Extraction Engine via Local Ollama)
-  const runExtractionPipeline = async (rawText: string, src: typeof sourceLabel = 'Ollama') => {
+  // 5. EXTRACT ENQUIRY DETAILS (Siddhi Local Brain Engine, optional Ollama)
+  const runExtractionPipeline = async (rawText: string, src: typeof sourceLabel = 'Siddhi Local Brain') => {
     if (!rawText.trim()) {
       setError('No enquiry text found to extract.');
       return;
@@ -384,18 +276,18 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
     setIsProcessing(true);
     setError(null);
     try {
-      const res = await extractRequirementsWithDetails(rawText, ollamaModel);
+      const res = await extractRequirementsWithDetails(rawText, enableOllama ? ollamaModel : undefined);
       setExtractedRows(res.items.map((it, idx) => ({ ...it, _rowId: `${Date.now()}_${idx}` })));
       setExtractionEngineNote(
         res.engineUsed === 'Ollama'
           ? `Extracted locally via Ollama (${res.modelUsed}) — 0 bytes sent to external AI.`
-          : (res.notice || 'Extracted via built-in offline browser parser (0 bytes sent externally).')
+          : (res.notice || `Extracted instantaneously via Siddhi Local Brain (0 bytes sent externally).`)
       );
       setWorkflowStage('extracted');
 
       await logQuotationActivity(currentUser, {
         action: 'ai_extract',
-        source: res.engineUsed === 'Ollama' ? 'Ollama' : src,
+        source: res.engineUsed === 'Ollama' ? 'Ollama' : (src === 'Catalog' ? 'Siddhi Local Brain' : src),
         itemCount: res.items.length,
         summary: `Extracted ${res.items.length} requirement row(s) using ${res.engineUsed}${res.modelUsed ? ` (${res.modelUsed})` : ''}`
       });
@@ -546,8 +438,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       onPrepareQuotation({
         items,
         matchedProducts,
-        customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
-        comments: selectedEmail ? `Prepared from ${selectedEmail.provider.toUpperCase()} enquiry: ${selectedEmail.subject}` : undefined
+        customerId: selectedCustomerId ? Number(selectedCustomerId) : null
       });
     } else if (onItemsExtracted) {
       onItemsExtracted(items, matchedProducts);
@@ -578,17 +469,20 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
             Siddhi AI Enquiry &amp; Part Assistant
           </h2>
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-              ollamaStatus?.connected
-                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-            }`}>
-              {ollamaStatus?.connected
-                ? `🟢 Local Ollama: ${ollamaModel}`
-                : '🟠 Offline Local Parser (Ollama unreachable)'}
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded border bg-emerald-500/20 text-emerald-200 border-emerald-400/40">
+              🧠 Siddhi Local Brain (Instant • Zero External AI)
             </span>
+            {enableOllama && (
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                ollamaStatus?.connected
+                  ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                  : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+              }`}>
+                {ollamaStatus?.connected ? `+ Ollama: ${ollamaModel}` : 'Ollama: Offline'}
+              </span>
+            )}
             <span className="text-[10px] font-semibold bg-white/10 text-indigo-100 border border-white/15 px-2 py-0.5 rounded">
-              🔒 Zero External AI APIs • Local DB Only
+              🔒 Local DB Only
             </span>
           </div>
         </div>
@@ -601,11 +495,9 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
       <div className="flex overflow-x-auto border-b border-slate-200 bg-slate-50 px-2 pt-2 gap-1 shrink-0 text-[11px] font-bold">
         {[
           { id: 'part-search', label: '🔍 Part No Search' },
-          { id: 'gmail', label: '📧 Gmail Enquiries' },
-          { id: 'outlook', label: '📨 Outlook Enquiries' },
-          { id: 'upload', label: '📄 PDF / Excel / Text' },
+          { id: 'upload', label: '📄 Upload PDF / Excel / Text' },
           { id: 'logs', label: `📋 Activity Logs (${activityLogs.length})` },
-          { id: 'settings', label: '⚙️ Ollama & OAuth' }
+          { id: 'settings', label: '⚙️ Local Brain Settings' }
         ].map(t => (
           <button
             key={t.id}
@@ -1038,117 +930,6 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
           </div>
         )}
 
-        {workflowStage === 'input' && (activeTab === 'gmail' || activeTab === 'outlook') && (
-          <div className="space-y-3">
-            {(() => {
-              const isGmail = activeTab === 'gmail';
-              const perm = isGmail ? gmailPerm : outlookPerm;
-              const connected = isGmail ? gmailConnectedEmail : outlookConnectedEmail;
-
-              if (!perm.allowed) {
-                return (
-                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
-                    🔒 {perm.reason}
-                  </div>
-                );
-              }
-
-              return (
-                <>
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">
-                        {isGmail ? 'Gmail Authorized OAuth (Read-Only)' : 'Outlook / M365 Authorized OAuth PKCE (Read-Only)'}
-                      </p>
-                      <p className="text-[11px] text-slate-600">
-                        {connected ? `✅ Connected: ${connected} (AES-GCM encrypted session token)` : 'Not connected. Authorize read-only inbox access to search customer enquiries.'}
-                      </p>
-                    </div>
-                    {connected ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDisconnectEmail(activeTab)}
-                        className="px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100"
-                      >
-                        Disconnect
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleConnectEmail(activeTab)}
-                        disabled={isProcessing}
-                        className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-                      >
-                        Authorize {isGmail ? 'Gmail' : 'Outlook'}
-                      </button>
-                    )}
-                  </div>
-
-                  {connected && (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={emailSearchQuery}
-                        onChange={e => setEmailSearchQuery(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') handleSearchEmails(activeTab); }}
-                        placeholder="Search customer enquiries (e.g. RFQ, cable, customer name)..."
-                        className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSearchEmails(activeTab)}
-                        disabled={isProcessing}
-                        className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl disabled:opacity-50"
-                      >
-                        {isProcessing ? 'Searching...' : 'Search Inbox'}
-                      </button>
-                    </div>
-                  )}
-
-                  {emailResults.length > 0 && (
-                    <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                      {emailResults.map(msg => (
-                        <div key={msg.id} className="border border-slate-200 rounded-xl p-3 bg-white space-y-2 shadow-2xs">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">{msg.subject}</p>
-                              <p className="text-[11px] text-slate-600 truncate">{msg.from} • {msg.date}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleExtractFromEmail(msg)}
-                              disabled={isProcessing}
-                              className="px-2.5 py-1 text-[11px] font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shrink-0"
-                            >
-                              Extract Body
-                            </button>
-                          </div>
-                          <p className="text-[11px] text-slate-700 line-clamp-2">{msg.snippet}</p>
-                          {msg.attachments.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
-                              {msg.attachments.map(att => (
-                                <button
-                                  key={att.id}
-                                  type="button"
-                                  onClick={() => handleExtractFromEmail(msg, att)}
-                                  disabled={isProcessing}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200 rounded-md hover:bg-amber-100"
-                                >
-                                  📎 {att.fileName} (Extract locally)
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-        )}
-
         {workflowStage === 'input' && activeTab === 'upload' && (
           <div className="space-y-3">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
@@ -1157,7 +938,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
               </label>
               <input
                 type="file"
-                accept=".pdf,.xlsx,.xls,.csv,.txt,.eml"
+                accept=".pdf,.xlsx,.xls,.csv,.txt"
                 ref={attachmentInputRef}
                 onChange={handleUploadAttachment}
                 disabled={isProcessing}
@@ -1171,7 +952,7 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
               </label>
               <textarea
                 className="w-full h-32 text-xs p-2.5 border border-slate-300 rounded-lg bg-white"
-                placeholder="Paste customer email / BOQ lines here..."
+                placeholder="Paste customer enquiry / BOQ / cable list lines here..."
                 value={sourceText}
                 onChange={e => setSourceText(e.target.value)}
               />
@@ -1231,17 +1012,36 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
           </div>
         )}
 
-        {/* === OLLAMA & OAUTH SETTINGS TAB === */}
+        {/* === LOCAL BRAIN & OLLAMA SETTINGS TAB === */}
         {activeTab === 'settings' && (
           <div className="space-y-4">
-            {/* Local Ollama Config */}
+            <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-1.5">
+              <h3 className="text-xs font-extrabold text-emerald-950 uppercase">🧠 Siddhi Local Brain (Active Default)</h3>
+              <p className="text-[11px] text-emerald-900">
+                Runs 100% locally in your browser (&lt;15ms) across all workstations (including Vandita&apos;s PC) without installing extra software or sending data externally. Supports multi-line pasted BOM tables, incomplete/short Part Nos (&lt;5 chars &rarr; 00 prefix), 45/46 &rarr; U100 priority, SINGLE CORE sq.mm specs, colors, and Shielded LIYCY / 110 CY fallback.
+              </p>
+            </div>
+
+            {/* Optional Local Ollama Config */}
             <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-extrabold text-slate-900 uppercase">Local Ollama AI Configuration</h3>
-                <button type="button" onClick={refreshStatusAndLogs} className="text-xs text-indigo-600 font-bold hover:underline">Test Connection</button>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableOllama}
+                    onChange={e => {
+                      const next = e.target.checked;
+                      setEnableOllama(next);
+                      saveOllamaConfig({ enableOllama: next, endpoint: ollamaEndpoint, model: ollamaModel });
+                      if (next) refreshStatusAndLogs(true);
+                    }}
+                  />
+                  <span className="text-xs font-extrabold text-slate-900 uppercase">Enable Local Ollama AI (Optional)</span>
+                </label>
+                <button type="button" onClick={() => refreshStatusAndLogs(true)} className="text-xs text-indigo-600 font-bold hover:underline">Test Connection</button>
               </div>
               <p className="text-[11px] text-slate-600">
-                Status: {ollamaStatus?.connected ? `🟢 Connected (${ollamaStatus.models.length} local models installed)` : `🔴 ${ollamaStatus?.error || 'Offline'}`}
+                Leave unchecked for instant speed on standard office PCs. Ollama Status: {ollamaStatus?.connected ? `🟢 Connected (${ollamaStatus.models.length} local models installed)` : (enableOllama ? `🔴 ${ollamaStatus?.error || 'Offline'}` : '⚪ Disabled (using Siddhi Local Brain)')}
               </p>
               {ollamaStatus?.corsBlocked && (
                 <div className="text-[11px] bg-amber-50 border border-amber-300 text-amber-950 p-2 rounded">
@@ -1282,71 +1082,14 @@ export const AIAssistantPanel: React.FC<AIAssistantPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  saveOllamaConfig({ endpoint: ollamaEndpoint, model: ollamaModel });
-                  refreshStatusAndLogs();
-                  setStatusMessage('Saved local Ollama settings.');
+                  saveOllamaConfig({ enableOllama, endpoint: ollamaEndpoint, model: ollamaModel });
+                  refreshStatusAndLogs(enableOllama);
+                  setStatusMessage('Saved Local Brain & Ollama settings.');
                 }}
                 className="px-3 py-1.5 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
               >
-                Save Ollama Settings
+                Save Settings
               </button>
-            </div>
-
-            {/* OAuth Client IDs (Admin configurable) */}
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-              <h3 className="text-xs font-extrabold text-slate-900 uppercase">Authorized Email OAuth Settings (Read-Only)</h3>
-              <p className="text-[11px] text-slate-600">
-                Tokens are AES-GCM encrypted in your browser session only. Outlook redirect URI: <code className="bg-white px-1 rounded border">{window.location.origin}/?oauth_callback=outlook</code>
-              </p>
-              <div className="space-y-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700">Google OAuth Client ID (Gmail)</label>
-                  <input
-                    type="text"
-                    value={googleClientId}
-                    onChange={e => setGoogleClientId(e.target.value)}
-                    placeholder="xxxx.apps.googleusercontent.com"
-                    className="w-full mt-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                    disabled={currentUser.role !== 'Admin'}
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700">Microsoft Azure Client ID (Outlook)</label>
-                    <input
-                      type="text"
-                      value={outlookClientId}
-                      onChange={e => setOutlookClientId(e.target.value)}
-                      placeholder="Azure App Client UUID"
-                      className="w-full mt-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                      disabled={currentUser.role !== 'Admin'}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700">Outlook Tenant ID</label>
-                    <input
-                      type="text"
-                      value={outlookTenantId}
-                      onChange={e => setOutlookTenantId(e.target.value)}
-                      placeholder="common"
-                      className="w-full mt-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                      disabled={currentUser.role !== 'Admin'}
-                    />
-                  </div>
-                </div>
-                {currentUser.role === 'Admin' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      saveOAuthClientConfig({ googleClientId, outlookClientId, outlookTenantId });
-                      setStatusMessage('Saved OAuth Client ID configuration.');
-                    }}
-                    className="px-3 py-1.5 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-                  >
-                    Save OAuth Client IDs
-                  </button>
-                )}
-              </div>
             </div>
           </div>
         )}

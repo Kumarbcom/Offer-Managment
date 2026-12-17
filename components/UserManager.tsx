@@ -101,61 +101,10 @@ export const UserManager: React.FC<UserManagerProps> = ({ users, setUsers, curre
                           {ROLES.map(role => <option key={role} value={role}>{role}</option>)}
                         </select>
                         {editingUser.role === 'Customer' && (
-                          <select value={editingUser.customerId || ''} onChange={e => setEditingUser({...editingUser, customerId: Number(e.target.value)})} className="p-1 border rounded w-full text-xs mb-1">
+                          <select value={editingUser.customerId || ''} onChange={e => setEditingUser({...editingUser, customerId: Number(e.target.value)})} className="p-1 border rounded w-full text-xs">
                              <option value="">Link to Customer...</option>
                              {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                           </select>
-                        )}
-                        {editingUser.role !== 'Customer' && editingUser.role !== 'Viewer' && (
-                          <div className="mt-1.5 p-2 rounded bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
-                            <div className="font-semibold text-slate-600">Account Email Permissions:</div>
-                            <div className="flex items-center gap-3">
-                              <label className="inline-flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={editingUser.emailPermissions?.allowGmail ?? true}
-                                  onChange={e => setEditingUser({
-                                    ...editingUser,
-                                    emailPermissions: {
-                                      allowGmail: e.target.checked,
-                                      allowOutlook: editingUser.emailPermissions?.allowOutlook ?? true,
-                                      allowedDomains: editingUser.emailPermissions?.allowedDomains
-                                    }
-                                  })}
-                                />
-                                <span>Gmail</span>
-                              </label>
-                              <label className="inline-flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={editingUser.emailPermissions?.allowOutlook ?? true}
-                                  onChange={e => setEditingUser({
-                                    ...editingUser,
-                                    emailPermissions: {
-                                      allowGmail: editingUser.emailPermissions?.allowGmail ?? true,
-                                      allowOutlook: e.target.checked,
-                                      allowedDomains: editingUser.emailPermissions?.allowedDomains
-                                    }
-                                  })}
-                                />
-                                <span>Outlook</span>
-                              </label>
-                            </div>
-                            <input
-                              type="text"
-                              value={(editingUser.emailPermissions?.allowedDomains || []).join(', ')}
-                              onChange={e => setEditingUser({
-                                ...editingUser,
-                                emailPermissions: {
-                                  allowGmail: editingUser.emailPermissions?.allowGmail ?? true,
-                                  allowOutlook: editingUser.emailPermissions?.allowOutlook ?? true,
-                                  allowedDomains: e.target.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-                                }
-                              })}
-                              placeholder="Allowed domains (blank = any)"
-                              className="p-1 border rounded w-full text-[11px] bg-white"
-                            />
-                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -170,24 +119,9 @@ export const UserManager: React.FC<UserManagerProps> = ({ users, setUsers, curre
                     <>
                       <td className="px-6 py-4 font-medium">{user.name}</td>
                       <td className="px-6 py-4">
-                        <div>{user.role}</div>
+                        {user.role}
                         {user.role === 'Customer' && user.customerId && (
                             <div className="text-xs text-gray-500">{customers.find(c => c.id === user.customerId)?.name}</div>
-                        )}
-                        {user.role !== 'Customer' && user.role !== 'Viewer' && (
-                          <div className="flex flex-wrap items-center gap-1 mt-1">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${(user.emailPermissions?.allowGmail ?? true) ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-400 line-through'}`}>
-                              Gmail
-                            </span>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${(user.emailPermissions?.allowOutlook ?? true) ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-400 line-through'}`}>
-                              Outlook
-                            </span>
-                            {user.emailPermissions?.allowedDomains && user.emailPermissions.allowedDomains.length > 0 && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-50 text-amber-800 border border-amber-200">
-                                @{user.emailPermissions.allowedDomains.join(', @')}
-                              </span>
-                            )}
-                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4 text-gray-500 text-sm">
@@ -227,61 +161,10 @@ export const UserManager: React.FC<UserManagerProps> = ({ users, setUsers, curre
                           {ROLES.map(role => <option key={role} value={role}>{role}</option>)}
                         </select>
                         {editingUser.role === 'Customer' && (
-                          <select value={editingUser.customerId || ''} onChange={e => setEditingUser({...editingUser, customerId: Number(e.target.value)})} className="p-1 border rounded w-full text-xs mb-1">
+                          <select value={editingUser.customerId || ''} onChange={e => setEditingUser({...editingUser, customerId: Number(e.target.value)})} className="p-1 border rounded w-full text-xs">
                              <option value="">Link to Customer...</option>
                              {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                           </select>
-                        )}
-                        {editingUser.role && editingUser.role !== 'Customer' && editingUser.role !== 'Viewer' && (
-                          <div className="mt-1.5 p-2 rounded bg-slate-50 border border-slate-200 space-y-1 text-[11px]">
-                            <div className="font-semibold text-slate-600">Account Email Permissions:</div>
-                            <div className="flex items-center gap-3">
-                              <label className="inline-flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={editingUser.emailPermissions?.allowGmail ?? true}
-                                  onChange={e => setEditingUser({
-                                    ...editingUser,
-                                    emailPermissions: {
-                                      allowGmail: e.target.checked,
-                                      allowOutlook: editingUser.emailPermissions?.allowOutlook ?? true,
-                                      allowedDomains: editingUser.emailPermissions?.allowedDomains
-                                    }
-                                  })}
-                                />
-                                <span>Gmail</span>
-                              </label>
-                              <label className="inline-flex items-center gap-1 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={editingUser.emailPermissions?.allowOutlook ?? true}
-                                  onChange={e => setEditingUser({
-                                    ...editingUser,
-                                    emailPermissions: {
-                                      allowGmail: editingUser.emailPermissions?.allowGmail ?? true,
-                                      allowOutlook: e.target.checked,
-                                      allowedDomains: editingUser.emailPermissions?.allowedDomains
-                                    }
-                                  })}
-                                />
-                                <span>Outlook</span>
-                              </label>
-                            </div>
-                            <input
-                              type="text"
-                              value={(editingUser.emailPermissions?.allowedDomains || []).join(', ')}
-                              onChange={e => setEditingUser({
-                                ...editingUser,
-                                emailPermissions: {
-                                  allowGmail: editingUser.emailPermissions?.allowGmail ?? true,
-                                  allowOutlook: editingUser.emailPermissions?.allowOutlook ?? true,
-                                  allowedDomains: e.target.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-                                }
-                              })}
-                              placeholder="Allowed domains (blank = any)"
-                              className="p-1 border rounded w-full text-[11px] bg-white"
-                            />
-                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4">
