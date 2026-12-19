@@ -302,25 +302,24 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                 <thead>
                   <tr className="bg-slate-200 text-slate-700 border-b border-slate-300 uppercase text-[9px] font-black tracking-wider">
                     <th className="p-1.5 text-center border-r border-slate-300 w-8" rowSpan={2}>#</th>
-                    <th className="p-1.5 text-left border-r border-slate-300 min-w-[180px]" rowSpan={2}>Part No & Description</th>
-                    <th className="p-1.5 text-center bg-slate-300/70 border-r border-slate-300" colSpan={4}>Initial Offer (Rev 0)</th>
-                    <th className="p-1.5 text-center bg-indigo-100 text-indigo-900 border-r border-slate-300" colSpan={4}>Final Offer (Rev {diff.revisionNumber})</th>
-                    <th className="p-1.5 text-center bg-slate-200" colSpan={3}>Variance / Delta</th>
+                    <th className="p-1.5 text-left border-r border-slate-300 min-w-[180px]" rowSpan={2}>Part No &amp; Description</th>
+                    <th className="p-1.5 text-center bg-slate-300/70 border-r border-slate-300" colSpan={3}>Initial Offer (Rev 0)</th>
+                    <th className="p-1.5 text-center bg-indigo-100 text-indigo-900 border-r border-slate-300" colSpan={3}>Final Offer (Rev {diff.revisionNumber})</th>
+                    <th className="p-1.5 text-center bg-slate-200" colSpan={4}>Net Price Effect / Variance</th>
                   </tr>
                   <tr className="bg-slate-100 text-slate-600 border-b border-slate-300 text-[9px] font-bold">
                     {/* Initial subheaders */}
                     <th className="p-1 text-center border-r border-slate-200">Qty</th>
-                    <th className="p-1 text-right border-r border-slate-200">Rate</th>
-                    <th className="p-1 text-center border-r border-slate-200">Disc%</th>
+                    <th className="p-1 text-right border-r border-slate-200">Net Price</th>
                     <th className="p-1 text-right border-r border-slate-300 bg-slate-200/50">Amount</th>
                     {/* Final subheaders */}
                     <th className="p-1 text-center border-r border-slate-200">Qty</th>
-                    <th className="p-1 text-right border-r border-slate-200">Rate</th>
-                    <th className="p-1 text-center border-r border-slate-200">Disc%</th>
+                    <th className="p-1 text-right border-r border-slate-200">Net Price</th>
                     <th className="p-1 text-right border-r border-slate-300 bg-indigo-50 font-black">Amount</th>
                     {/* Delta subheaders */}
                     <th className="p-1 text-center border-r border-slate-200">Qty Δ</th>
-                    <th className="p-1 text-right border-r border-slate-200">Amount Δ</th>
+                    <th className="p-1 text-right border-r border-slate-200">Net Rate Δ</th>
+                    <th className="p-1 text-right border-r border-slate-200">Net Amount Δ</th>
                     <th className="p-1 text-center">Status</th>
                   </tr>
                 </thead>
@@ -362,13 +361,9 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                         <td className="p-1.5 text-center border-r border-slate-200 text-slate-700">
                           {item.status === 'added' ? '—' : item.initialMoq}
                         </td>
-                        {/* INITIAL: Rate */}
+                        {/* INITIAL: Net Price */}
                         <td className="p-1.5 text-right border-r border-slate-200 text-slate-700 font-mono text-[10px]">
-                          {item.status === 'added' ? '—' : item.initialPrice.toFixed(2)}
-                        </td>
-                        {/* INITIAL: Disc% */}
-                        <td className="p-1.5 text-center border-r border-slate-200 text-slate-700 font-mono text-[10px]">
-                          {item.status === 'added' ? '—' : `${item.initialDiscount}%`}
+                          {item.status === 'added' ? '—' : item.initialNetRate.toFixed(2)}
                         </td>
                         {/* INITIAL: Amount */}
                         <td className="p-1.5 text-right border-r border-slate-300 bg-slate-100/50 text-slate-700 font-mono text-[10px] font-semibold">
@@ -379,13 +374,9 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                         <td className={`p-1.5 text-center border-r border-slate-200 ${item.hasMoqChanged ? 'font-black text-indigo-700 bg-indigo-50/50' : 'text-slate-700'}`}>
                           {item.status === 'removed' ? '—' : item.finalMoq}
                         </td>
-                        {/* FINAL: Rate */}
-                        <td className={`p-1.5 text-right border-r border-slate-200 font-mono text-[10px] ${item.hasPriceChanged ? 'font-black text-indigo-700 bg-indigo-50/50' : 'text-slate-700'}`}>
-                          {item.status === 'removed' ? '—' : item.finalPrice.toFixed(2)}
-                        </td>
-                        {/* FINAL: Disc% */}
-                        <td className={`p-1.5 text-center border-r border-slate-200 font-mono text-[10px] ${item.hasDiscountChanged ? 'font-black text-indigo-700 bg-indigo-50/50' : 'text-slate-700'}`}>
-                          {item.status === 'removed' ? '—' : `${item.finalDiscount}%`}
+                        {/* FINAL: Net Price */}
+                        <td className={`p-1.5 text-right border-r border-slate-200 font-mono text-[10px] ${item.hasNetRateChanged ? 'font-black text-indigo-700 bg-indigo-50/50' : 'text-slate-700'}`}>
+                          {item.status === 'removed' ? '—' : item.finalNetRate.toFixed(2)}
                         </td>
                         {/* FINAL: Amount */}
                         <td className="p-1.5 text-right border-r border-slate-300 bg-indigo-50/70 font-mono text-[10px] font-bold text-slate-900">
@@ -396,7 +387,11 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                         <td className="p-1.5 text-center border-r border-slate-200 font-mono text-[10px]">
                           {formatDelta(item.moqDelta, false)}
                         </td>
-                        {/* DELTA: Amount */}
+                        {/* DELTA: Net Rate */}
+                        <td className="p-1.5 text-right border-r border-slate-200 font-mono text-[10px]">
+                          {formatDelta(item.netRateDelta, true)}
+                        </td>
+                        {/* DELTA: Net Amount */}
                         <td className="p-1.5 text-right border-r border-slate-200 font-mono text-[10px]">
                           {formatDelta(item.amountDelta, true)}
                         </td>
@@ -434,13 +429,13 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                     <td colSpan={2} className="p-2 text-right uppercase text-[10px] tracking-wider border-r border-slate-300">
                       Subtotal
                     </td>
-                    <td colSpan={4} className="p-2 text-right border-r border-slate-300 font-mono text-xs">
+                    <td colSpan={3} className="p-2 text-right border-r border-slate-300 font-mono text-xs">
                       {formatCurrency(diff.initialSubtotal)}
                     </td>
-                    <td colSpan={4} className="p-2 text-right border-r border-slate-300 font-mono text-xs bg-indigo-50/50">
+                    <td colSpan={3} className="p-2 text-right border-r border-slate-300 font-mono text-xs bg-indigo-50/50">
                       {formatCurrency(diff.finalSubtotal)}
                     </td>
-                    <td colSpan={3} className="p-2 text-right font-mono text-xs">
+                    <td colSpan={4} className="p-2 text-right font-mono text-xs">
                       {formatDelta(diff.subtotalDelta)}
                     </td>
                   </tr>
@@ -451,13 +446,13 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                       <td colSpan={2} className="p-1.5 text-right uppercase text-[10px] tracking-wider border-r border-slate-300">
                         GST (18%)
                       </td>
-                      <td colSpan={4} className="p-1.5 text-right border-r border-slate-300 font-mono text-xs">
+                      <td colSpan={3} className="p-1.5 text-right border-r border-slate-300 font-mono text-xs">
                         {formatCurrency(diff.initialGst)}
                       </td>
-                      <td colSpan={4} className="p-1.5 text-right border-r border-slate-300 font-mono text-xs bg-indigo-50/50">
+                      <td colSpan={3} className="p-1.5 text-right border-r border-slate-300 font-mono text-xs bg-indigo-50/50">
                         {formatCurrency(diff.finalGst)}
                       </td>
-                      <td colSpan={3} className="p-1.5 text-right font-mono text-xs">
+                      <td colSpan={4} className="p-1.5 text-right font-mono text-xs">
                         {formatDelta(diff.gstDelta)}
                       </td>
                     </tr>
@@ -468,13 +463,13 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                     <td colSpan={2} className="p-2.5 text-right uppercase tracking-wider border-r border-indigo-800">
                       Grand Total
                     </td>
-                    <td colSpan={4} className="p-2.5 text-right border-r border-indigo-800 font-mono">
+                    <td colSpan={3} className="p-2.5 text-right border-r border-indigo-800 font-mono">
                       {formatCurrency(diff.initialGrandTotal)}
                     </td>
-                    <td colSpan={4} className="p-2.5 text-right border-r border-indigo-800 font-mono bg-indigo-950">
+                    <td colSpan={3} className="p-2.5 text-right border-r border-indigo-800 font-mono bg-indigo-950">
                       {formatCurrency(diff.finalGrandTotal)}
                     </td>
-                    <td colSpan={3} className="p-2.5 text-right font-mono">
+                    <td colSpan={4} className="p-2.5 text-right font-mono">
                       <span className={diff.grandTotalDelta < 0 ? 'text-emerald-300' : 'text-amber-300'}>
                         {diff.grandTotalDelta > 0 ? `+${formatCurrency(diff.grandTotalDelta)}` : diff.grandTotalDelta < 0 ? `-${formatCurrency(diff.grandTotalDelta)}` : '₹0.00'}
                       </span>

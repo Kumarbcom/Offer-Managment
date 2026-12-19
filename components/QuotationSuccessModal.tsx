@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import type { Quotation, Customer, SalesPerson } from '../types';
 import { getPublicAppBaseUrl } from '../constants';
+import { buildSelectionQueryParam } from '../utils/alternateParts';
 import { QuotationEmailDraftBox } from './ShareModal';
 
 interface QuotationSuccessModalProps {
@@ -28,15 +29,12 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
 }) => {
   const [outputType, setOutputType] = useState<'standard' | 'discounted' | 'withAirFreight' | 'comparison'>('standard');
   const [copiedLink, setCopiedLink] = useState(false);
-  const [includeComparison, setIncludeComparison] = useState(false);
 
   const isRevision = Boolean(quotation?.revisionNumber && quotation.revisionNumber > 0) || Boolean(quotation?.initialSnapshot);
 
-  useEffect(() => {
-    setIncludeComparison(isRevision);
-  }, [isRevision, quotation?.id]);
-
-  const appUrl = quotation ? `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=${outputType}` : '';
+  const selCode = quotation ? buildSelectionQueryParam(quotation.details || []) : '';
+  const selQuery = selCode ? `&sel=${encodeURIComponent(selCode)}` : '';
+  const appUrl = quotation ? `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=${outputType}${selQuery}` : '';
 
   const handleCopyLink = async () => {
     if (!appUrl) return;
@@ -164,10 +162,7 @@ SIDDHI KABEL CORPORATION PVT LTD`;
               </button>
               {isRevision && (
                 <button
-                  onClick={() => {
-                    setOutputType('comparison');
-                    setIncludeComparison(true);
-                  }}
+                  onClick={() => setOutputType('comparison')}
                   className={`py-1.5 px-1 text-[10px] font-bold rounded-md border transition-all ${outputType === 'comparison' ? 'bg-amber-500 border-amber-500 text-slate-950 font-black shadow-md' : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'}`}
                 >
                   Comparison
@@ -218,25 +213,12 @@ SIDDHI KABEL CORPORATION PVT LTD`;
               <span>{copiedLink ? '✓ PDF Link Copied!' : 'Copy PDF Link'}</span>
             </button>
 
-            {isRevision && (
-              <label className="flex items-center gap-2 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-amber-950 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeComparison}
-                  onChange={e => setIncludeComparison(e.target.checked)}
-                  className="rounded text-indigo-600"
-                />
-                <span>Include Revision Variance Comparison in Email Draft</span>
-              </label>
-            )}
-
             <QuotationEmailDraftBox
               quotation={quotation}
               salesPerson={salesPerson}
               quotations={quotations}
               customerName={customer?.name || 'Customer'}
               selectedFormat={outputType}
-              includeComparison={includeComparison}
               compact
             />
 

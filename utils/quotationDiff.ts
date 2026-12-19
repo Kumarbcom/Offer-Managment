@@ -1,4 +1,5 @@
 import type { Quotation, QuotationItem } from '../types';
+import { isQuotationItemActive } from './alternateParts';
 
 export interface DiffFieldChange<T = any> {
   changed: boolean;
@@ -173,7 +174,7 @@ export function calculateQuotationDiff(
       const hasAir = Boolean(iItem.airFreight) !== Boolean(cItem.airFreight);
       const hasStock = (iItem.stockStatus || '') !== (cItem.stockStatus || '');
 
-      const isModified = hasMoq || hasReq || hasPrice || hasDisc || hasAir || hasStock;
+      const isModified = hasMoq || hasReq || hasNet || hasAir || hasStock;
 
       diffItems.push({
         key: `match_${matchIdx}_${cIdx}`,
@@ -252,7 +253,7 @@ export function calculateQuotationDiff(
       const hasAir = Boolean(iItem.airFreight) !== Boolean(cItem.airFreight);
       const hasStock = (iItem.stockStatus || '') !== (cItem.stockStatus || '');
 
-      const isModified = hasPartNo || hasDesc || hasMoq || hasReq || hasPrice || hasDisc || hasAir || hasStock;
+      const isModified = hasPartNo || hasDesc || hasMoq || hasReq || hasNet || hasAir || hasStock;
 
       diffItems.push({
         key: `replace_${cIdx}`,
@@ -410,14 +411,16 @@ export function calculateQuotationDiff(
     }
   });
 
-  // Totals calculation
+  // Totals calculation (counting active selected options for alternate groups)
   const initialSubtotal = initialItems.reduce((acc, item) => {
+    if (!isQuotationItemActive(item)) return acc;
     const net = calcNetRate(item.price, item.discount);
     const qty = (item.moq !== undefined && item.moq !== null && Number(item.moq) > 0) ? Number(item.moq) : (Number(item.req) || 0);
     return acc + calcAmount(net, qty);
   }, 0);
 
   const finalSubtotal = currentItems.reduce((acc, item) => {
+    if (!isQuotationItemActive(item)) return acc;
     const net = calcNetRate(item.price, item.discount);
     const qty = (item.moq !== undefined && item.moq !== null && Number(item.moq) > 0) ? Number(item.moq) : (Number(item.req) || 0);
     return acc + calcAmount(net, qty);
@@ -427,14 +430,14 @@ export function calculateQuotationDiff(
   const finalAirFreightRate = (current.quotationDate && new Date(current.quotationDate) >= new Date('2026-05-25')) ? 180 : 150;
 
   const initialAirFreight = initialItems.reduce((acc, item) => {
-    if (!item.airFreight) return acc;
+    if (!isQuotationItemActive(item) || !item.airFreight) return acc;
     const weight = item.airFreightDetails?.weightPerMtr || 0;
     const qty = (item.moq !== undefined && item.moq !== null && Number(item.moq) > 0) ? Number(item.moq) : (Number(item.req) || 0);
     return acc + ((weight / 1000 * initialAirFreightRate) * qty);
   }, 0);
 
   const finalAirFreight = currentItems.reduce((acc, item) => {
-    if (!item.airFreight) return acc;
+    if (!isQuotationItemActive(item) || !item.airFreight) return acc;
     const weight = item.airFreightDetails?.weightPerMtr || 0;
     const qty = (item.moq !== undefined && item.moq !== null && Number(item.moq) > 0) ? Number(item.moq) : (Number(item.req) || 0);
     return acc + ((weight / 1000 * finalAirFreightRate) * qty);
