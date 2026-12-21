@@ -614,13 +614,17 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
       }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
-    Object.keys(ws).forEach(key => {
-      if (key.startsWith('!') || key.startsWith('A')) return;
-      const cell = ws[key];
-      if (cell && typeof cell.v === 'number') {
-        cell.z = '#,##0.00';
+    const range = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : null;
+    if (range) {
+      for (let r = range.s.r; r <= range.e.r; r++) {
+        for (let c = 1; c <= range.e.c; c++) {
+          const cell = ws[XLSX.utils.encode_cell({ r, c })];
+          if (cell && typeof cell.v === 'number') {
+            cell.z = '#,##0.00';
+          }
+        }
       }
-    });
+    }
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "New_Products_Template");
     XLSX.writeFile(wb, "New_Products_Template.xlsx");
@@ -630,7 +634,13 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
   // Row 1: base cols (ID, Image, Part No, Description, HSN Code, UOM, MFG, Weight) empty, then Valid From dates merged over LP & SP
   // Row 2: ID, Image, Part No, Description, HSN Code, UOM, MFG, Weight, LP, SP, LP, SP...
   // Row 3+: Product rows with date-wise prices formatted with thousand separator & 2 decimals
-  const exportProductsToExcel = (productsToExport: Product[], filename: string) => {
+  // Uses ExcelJS with sparse cells so large catalogs never hit V8's flat-object property limit.
+  const exportProductsToExcel = async (productsToExport: Product[], filename: string) => {
+    const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+      import('exceljs'),
+      import('file-saver'),
+    ]);
+
     // Collect and sort all unique validFrom dates descending (newest on left)
     const dateMap = new Map<string, string>(); // YYYY-MM-DD -> DD.MM.YYYY
     productsToExport.forEach(p => {
@@ -653,88 +663,84 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
 
     const headerRow1: any[] = ['', '', '', '', '', '', '', ''];
     const headerRow2: any[] = ['ID', 'Image', 'Part No', 'Description', 'HSN Code', 'UOM', 'Plant', 'Weight'];
-    const merges: any[] = [];
 
-    sortedDateKeys.forEach((key, idx) => {
+    sortedDateKeys.forEach((key) => {
       const displayDate = dateMap.get(key) || key;
-      const startCol = 8 + idx * 2;
       headerRow1.push(displayDate, '');
       headerRow2.push('LP', 'SP');
-      merges.push({ s: { r: 0, c: startCol }, e: { r: 0, c: startCol + 1 } });
     });
 
-    const dataRows = productsToExport.map(p => {
-      const row: any[] = [
-        p.id,
-        p.imageUrl || '',
-        p.partNo,
-        p.description,
-        p.hsnCode || '',
-        p.uom || '',
-        p.plant || '',
-        p.weight > 0 ? p.weight : ''
-      ];
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Products');
 
-      const priceByKey = new Map<string, PriceEntry>();
+    const r1 = worksheet.addRow(headerRow1);
+    const r2 = worksheet.addRow(headerRow2);
+    r1.font = { bold: true };
+    r2.font = { bold: true };
+
+    sortedDateKeys.forEach((_, idx) => {
+      const startCol1Based = 9 + idx * 2;
+      worksheet.mergeCells(1, startCol1Based, 1, startCol1Based + 1);
+    });
+
+    const totalCols = 8 + sortedDateKeys.length * 2;
+    const dateIndexByKey = new Map<string, number>();
+    sortedDateKeys.forEach((k, idx) => dateIndexByKey.set(k, idx));
+
+    productsToExport.forEach(p => {
+      const rowValues: any[] = new Array(totalCols);
+      rowValues[0] = p.id;
+      rowValues[1] = p.imageUrl || '';
+      rowValues[2] = p.partNo;
+      rowValues[3] = p.description;
+      rowValues[4] = p.hsnCode || '';
+      rowValues[5] = p.uom || '';
+      rowValues[6] = p.plant || '';
+      if (p.weight > 0) rowValues[7] = Number(p.weight);
+
       (p.prices || []).forEach(pr => {
-        if (pr.validFrom) {
-          const k = parseToYYYYMMDD(pr.validFrom);
-          if (k) priceByKey.set(k, pr);
-        }
+        if (!pr.validFrom) return;
+        const k = parseToYYYYMMDD(pr.validFrom);
+        const dateIdx = k ? dateIndexByKey.get(k) : undefined;
+        if (dateIdx === undefined) return;
+        const lpColIdx = 8 + dateIdx * 2;
+        if (pr.lp > 0) rowValues[lpColIdx] = Number(pr.lp);
+        if (pr.sp > 0) rowValues[lpColIdx + 1] = Number(pr.sp);
       });
 
-      sortedDateKeys.forEach(key => {
-        const pr = priceByKey.get(key);
-        if (pr) {
-          row.push(pr.lp > 0 ? Number(pr.lp) : '-');
-          row.push(pr.sp > 0 ? Number(pr.sp) : '-');
-        } else {
-          row.push('-');
-          row.push('-');
-        }
-      });
-
-      return row;
-    });
-
-    const ws = XLSX.utils.aoa_to_sheet([headerRow1, headerRow2, ...dataRows]);
-    ws['!merges'] = merges;
-
-    // Apply Thousand Separator with 2 Decimals (#,##0.00) to all numeric price/amount cells
-    Object.keys(ws).forEach(key => {
-      if (key.startsWith('!')) return;
-      const cell = ws[key];
-      if (cell && typeof cell.v === 'number') {
-        // Skip ID in column A
-        if (!key.startsWith('A')) {
-          cell.z = '#,##0.00';
-        }
+      const excelRow = worksheet.addRow(rowValues);
+      if (p.weight > 0) {
+        excelRow.getCell(8).numFmt = '#,##0.00';
       }
+      (p.prices || []).forEach(pr => {
+        if (!pr.validFrom) return;
+        const k = parseToYYYYMMDD(pr.validFrom);
+        const dateIdx = k ? dateIndexByKey.get(k) : undefined;
+        if (dateIdx === undefined) return;
+        const lpColNum = 9 + dateIdx * 2;
+        if (pr.lp > 0) excelRow.getCell(lpColNum).numFmt = '#,##0.00';
+        if (pr.sp > 0) excelRow.getCell(lpColNum + 1).numFmt = '#,##0.00';
+      });
     });
 
-    // Auto-fit column widths
-    const colWidths = [
-      { wch: 8 },  // ID
-      { wch: 26 }, // Image
-      { wch: 16 }, // Part No
-      { wch: 38 }, // Description
-      { wch: 12 }, // HSN Code
-      { wch: 8 },  // UOM
-      { wch: 8 },  // MFG
-      { wch: 10 }  // Weight
-    ];
+    const colWidths = [8, 26, 16, 38, 12, 8, 8, 10];
     sortedDateKeys.forEach(() => {
-      colWidths.push({ wch: 13 }, { wch: 13 }); // LP, SP
+      colWidths.push(13, 13);
     });
-    ws['!cols'] = colWidths;
+    colWidths.forEach((w, idx) => {
+      worksheet.getColumn(idx + 1).width = w;
+    });
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Products");
-    XLSX.writeFile(wb, filename);
+    const buffer = await workbook.xlsx.writeBuffer();
+    saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
   };
 
-  const handleExportVisible = () => {
-    exportProductsToExcel(displayedProducts, "Products_Visible_Export.xlsx");
+  const handleExportVisible = async () => {
+    try {
+      await exportProductsToExcel(displayedProducts, "Products_Visible_Export.xlsx");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to export visible products");
+    }
   };
 
   const handleExportAll = async () => {
@@ -742,7 +748,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
     setUploadProgress('Fetching all products for export...');
     try {
       const allProducts = await fetchAllProductsForExport();
-      exportProductsToExcel(allProducts, "Products_All_Catalog_Export.xlsx");
+      setUploadProgress(`Generating Excel for ${allProducts.length} products...`);
+      await exportProductsToExcel(allProducts, "Products_All_Catalog_Export.xlsx");
     } catch (error) {
       alert(error instanceof Error ? error.message : "Failed to export all products");
     } finally {
@@ -756,37 +763,42 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
       setIsUploading(true);
       setUploadProgress('Generating update template with existing products...');
       try {
-          const allProducts = await fetchAllProductsForExport();
+          const [allProducts, { default: ExcelJS }, { saveAs }] = await Promise.all([
+            fetchAllProductsForExport(),
+            import('exceljs'),
+            import('file-saver'),
+          ]);
           const todayDateStr = formatToDDMMYYYY(new Date().toISOString().split('T')[0]);
-          const dataToExport = allProducts.map(product => {
+          const workbook = new ExcelJS.Workbook();
+          const worksheet = workbook.addWorksheet('Price_Update_Template');
+          const headers = ['ID', 'Image', 'Part No', 'Description', 'HSN Code', 'UOM', 'Plant', 'Weight', 'LP', 'SP', 'Valid From', 'Valid To'];
+          const headerRow = worksheet.addRow(headers);
+          headerRow.font = { bold: true };
+
+          allProducts.forEach(product => {
               const currentPrice = getCurrentPrice(product);
-              return {
-                  'ID': product.id,
-                  'Image': product.imageUrl || '',
-                  'Part No': product.partNo,
-                  'Description': product.description,
-                  'HSN Code': product.hsnCode || '',
-                  'UOM': product.uom || '',
-                  'Plant': product.plant || '',
-                  'Weight': product.weight > 0 ? product.weight : '',
-                  'LP': currentPrice && currentPrice.lp > 0 ? currentPrice.lp : 0,
-                  'SP': currentPrice && currentPrice.sp > 0 ? currentPrice.sp : '-',
-                  'Valid From': currentPrice && currentPrice.validFrom ? formatToDDMMYYYY(currentPrice.validFrom) : todayDateStr,
-                  'Valid To': currentPrice && currentPrice.validTo ? formatToDDMMYYYY(currentPrice.validTo) : '31.12.9999'
-              };
+              const row = worksheet.addRow([
+                  product.id,
+                  product.imageUrl || '',
+                  product.partNo,
+                  product.description,
+                  product.hsnCode || '',
+                  product.uom || '',
+                  product.plant || '',
+                  product.weight > 0 ? product.weight : '',
+                  currentPrice && currentPrice.lp > 0 ? currentPrice.lp : 0,
+                  currentPrice && currentPrice.sp > 0 ? currentPrice.sp : '-',
+                  currentPrice && currentPrice.validFrom ? formatToDDMMYYYY(currentPrice.validFrom) : todayDateStr,
+                  currentPrice && currentPrice.validTo ? formatToDDMMYYYY(currentPrice.validTo) : '31.12.9999'
+              ]);
+              if (product.weight > 0) row.getCell(8).numFmt = '#,##0.00';
+              row.getCell(9).numFmt = '#,##0.00';
+              if (currentPrice && currentPrice.sp > 0) row.getCell(10).numFmt = '#,##0.00';
           });
-          const ws = XLSX.utils.json_to_sheet(dataToExport);
-          Object.keys(ws).forEach(key => {
-            if (key.startsWith('!') || key.startsWith('A')) return;
-            const cell = ws[key];
-            if (cell && typeof cell.v === 'number') {
-              cell.z = '#,##0.00';
-            }
-          });
-          const wb = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(wb, ws, "Price_Update_Template");
+
           const dateTag = new Date().toISOString().split('T')[0];
-          XLSX.writeFile(wb, `Price_Update_Template_${dateTag}.xlsx`);
+          const buffer = await workbook.xlsx.writeBuffer();
+          saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Price_Update_Template_${dateTag}.xlsx`);
       } catch (error) {
           alert(error instanceof Error ? error.message : "Failed to export price list");
       } finally {

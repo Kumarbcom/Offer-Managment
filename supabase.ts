@@ -100,7 +100,7 @@ export const mapToSupabase = (tableName: TableName, item: any): any => {
         if (payload.details && payload.details.length > 0) {
             payload.details = payload.details.map((d: any, idx: number) => {
                 if (idx === 0) {
-                    const first = { ...d };
+                    const first = (d && typeof d === 'object' && !Array.isArray(d)) ? { ...d } : {};
                     if (item.revisionNumber !== undefined) first._rev = item.revisionNumber;
                     if (item.initialSnapshot) first._initialSnapshot = item.initialSnapshot;
                     return first;
