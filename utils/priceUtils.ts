@@ -1,8 +1,8 @@
 import type { Product, PriceEntry } from '../types';
 
-export const THRESHOLD_DATE = new Date(2026, 10, 20); // 20.11.2026 (November 20, 2026)
+export const THRESHOLD_DATE = new Date(2026, 11, 21); // 21.12.2026 (December 21, 2026)
 THRESHOLD_DATE.setHours(0, 0, 0, 0);
-export const THRESHOLD_DATE_DISPLAY = '20.11.2026';
+export const THRESHOLD_DATE_DISPLAY = '21.12.2026';
 
 /**
  * Safely parses various date formats (YYYY-MM-DD, DD.MM.YYYY, DD-MM-YYYY, ISO strings)
@@ -111,9 +111,9 @@ export function getPriceForDate(product: Product | { prices?: PriceEntry[] } | n
 }
 
 /**
- * Checks if a product or price list has any price tier valid on or after 20.11.2026 (2026-11-20).
- * Returns true ONLY if valid prices exist and ALL available price tiers are strictly before 20.11.2026.
- * If any price tier has validFrom >= 20.11.2026, returns false (not older).
+ * Checks if a product or price list has any price tier valid on or after 21.12.2026 (2026-12-21).
+ * Returns true ONLY if valid prices exist and ALL available price tiers are strictly before 21.12.2026.
+ * If any price tier has validFrom >= 21.12.2026, returns false (not older).
  */
 export function isPriceOlderThanThreshold(productOrPrices: Product | PriceEntry[] | null | undefined): boolean {
     if (!productOrPrices) return false;
@@ -161,12 +161,12 @@ export function matchesPrice(tierPrice: number, itemPrice: number): boolean {
 }
 
 /**
- * Checks whether an individual quotation line item has a price older than 20.11.2026.
- * - If the product has NO price tier valid on or after 20.11.2026: returns true (product only has older prices).
- * - If the quotation date is before 20.11.2026, and the active tier for that date was before 20.11.2026: returns true.
- * - If the item's price matches any current tier (validFrom >= 20.11.2026): returns false (NOT older).
- * - If the item's price matches an older tier (validFrom < 20.11.2026): returns true (OLDER price detected).
- * - If no exact tier match and quotation date is on/after 20.11.2026: returns false (custom price or current tier).
+ * Checks whether an individual quotation line item has a price older than 21.12.2026.
+ * - If the product has NO price tier valid on or after 21.12.2026: returns true (product only has older prices).
+ * - If the quotation date is before 21.12.2026, and the active tier for that date was before 21.12.2026: returns true.
+ * - If the item's price matches any current tier (validFrom >= 21.12.2026): returns false (NOT older).
+ * - If the item's price matches an older tier (validFrom < 21.12.2026): returns true (OLDER price detected).
+ * - If no exact tier match and quotation date is on/after 21.12.2026: returns false (custom price or current tier).
  */
 export function isItemPriceOlderThanThreshold(
     item: { price?: number; partNo?: string; productId?: number },
@@ -182,12 +182,12 @@ export function isItemPriceOlderThanThreshold(
     const targetDate = quotationDate || new Date();
     const activePrice = getPriceForDate(product, targetDate);
 
-    // 1. If product itself has NO price tier on or after 20.11.2026 at all
+    // 1. If product itself has NO price tier on or after 21.12.2026 at all
     if (isPriceOlderThanThreshold(product)) {
         return true;
     }
 
-    // 2. If the active catalog tier for this quotation date is before 20.11.2026
+    // 2. If the active catalog tier for this quotation date is before 21.12.2026
     if (activePrice && activePrice.validFrom) {
         const activeFromDate = parseProductDate(activePrice.validFrom);
         if (!isNaN(activeFromDate.getTime())) {
@@ -198,7 +198,7 @@ export function isItemPriceOlderThanThreshold(
         }
     }
 
-    // 3. Check if the item's price matches any tier valid on or after 20.11.2026
+    // 3. Check if the item's price matches any tier valid on or after 21.12.2026
     const matchesCurrentTier = product.prices.some(pr => {
         if (!pr || !pr.validFrom) return false;
         const d = parseProductDate(pr.validFrom);
@@ -212,7 +212,7 @@ export function isItemPriceOlderThanThreshold(
         return false;
     }
 
-    // 4. Check if the item's price specifically matches an older tier (validFrom < 20.11.2026)
+    // 4. Check if the item's price specifically matches an older tier (validFrom < 21.12.2026)
     const matchesOlderTier = product.prices.some(pr => {
         if (!pr || !pr.validFrom) return false;
         const d = parseProductDate(pr.validFrom);
@@ -226,12 +226,12 @@ export function isItemPriceOlderThanThreshold(
         return true;
     }
 
-    // 5. If quotation date is on or after 20.11.2026 and price doesn't match any older tier, it's not older
+    // 5. If quotation date is on or after 21.12.2026 and price doesn't match any older tier, it's not older
     return false;
 }
 
 /**
- * Checks if a specific price entry has validFrom strictly before 20.11.2026.
+ * Checks if a specific price entry has validFrom strictly before 21.12.2026.
  */
 export function isPriceEntryOlderThanThreshold(priceEntry: PriceEntry | null | undefined): boolean {
     if (!priceEntry || !priceEntry.validFrom) return false;
