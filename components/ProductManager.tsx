@@ -139,6 +139,10 @@ const ModernProductRow = React.memo(({
                     <span className="font-mono text-slate-600 text-xs">
                         ₹{Number(sp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
+                ) : Number(lp) > 0 ? (
+                    <span className="font-mono text-slate-400 text-xs">
+                        ₹0.00
+                    </span>
                 ) : (
                     <span className="text-slate-300 text-xs font-mono">—</span>
                 )}
@@ -320,7 +324,7 @@ const ExcelProductRow = React.memo(({
                             {pr && pr.lp > 0 ? Number(pr.lp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                         </td>
                         <td className="px-2 border-r border-slate-300 text-right font-mono text-slate-600 min-w-[85px] whitespace-nowrap">
-                            {pr && pr.sp > 0 ? Number(pr.sp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
+                            {pr && pr.sp > 0 ? Number(pr.sp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : pr && pr.lp > 0 ? '0.00' : '-'}
                         </td>
                     </React.Fragment>
                 );
@@ -704,8 +708,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
         const dateIdx = k ? dateIndexByKey.get(k) : undefined;
         if (dateIdx === undefined) return;
         const lpColIdx = 8 + dateIdx * 2;
-        if (pr.lp > 0) rowValues[lpColIdx] = Number(pr.lp);
-        if (pr.sp > 0) rowValues[lpColIdx + 1] = Number(pr.sp);
+        if (pr.lp > 0) {
+          rowValues[lpColIdx] = Number(pr.lp);
+          rowValues[lpColIdx + 1] = pr.sp > 0 ? Number(pr.sp) : 0;
+        } else if (pr.sp > 0) {
+          rowValues[lpColIdx + 1] = Number(pr.sp);
+        }
       });
 
       const excelRow = worksheet.addRow(rowValues);
@@ -718,8 +726,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
         const dateIdx = k ? dateIndexByKey.get(k) : undefined;
         if (dateIdx === undefined) return;
         const lpColNum = 9 + dateIdx * 2;
-        if (pr.lp > 0) excelRow.getCell(lpColNum).numFmt = '#,##0.00';
-        if (pr.sp > 0) excelRow.getCell(lpColNum + 1).numFmt = '#,##0.00';
+        if (pr.lp > 0) {
+          excelRow.getCell(lpColNum).numFmt = '#,##0.00';
+          excelRow.getCell(lpColNum + 1).numFmt = '#,##0.00';
+        } else if (pr.sp > 0) {
+          excelRow.getCell(lpColNum + 1).numFmt = '#,##0.00';
+        }
       });
     });
 
@@ -787,13 +799,13 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
                   product.plant || '',
                   product.weight > 0 ? product.weight : '',
                   currentPrice && currentPrice.lp > 0 ? currentPrice.lp : 0,
-                  currentPrice && currentPrice.sp > 0 ? currentPrice.sp : '-',
+                  currentPrice && currentPrice.sp > 0 ? currentPrice.sp : 0,
                   currentPrice && currentPrice.validFrom ? formatToDDMMYYYY(currentPrice.validFrom) : todayDateStr,
                   currentPrice && currentPrice.validTo ? formatToDDMMYYYY(currentPrice.validTo) : '31.12.9999'
               ]);
               if (product.weight > 0) row.getCell(8).numFmt = '#,##0.00';
               row.getCell(9).numFmt = '#,##0.00';
-              if (currentPrice && currentPrice.sp > 0) row.getCell(10).numFmt = '#,##0.00';
+              row.getCell(10).numFmt = '#,##0.00';
           });
 
           const dateTag = new Date().toISOString().split('T')[0];
@@ -1099,12 +1111,14 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
                       if (parsed && /^\d{4}-\d{2}-\d{2}$/.test(parsed)) {
                           let lpCol = -1;
                           let spCol = -1;
-                          if (String(row1[c] || '').toUpperCase() === 'LP') {
+                          const hCurr = String(row1[c] || '').trim().toUpperCase();
+                          const hNext = String(row1[c + 1] || '').trim().toUpperCase();
+                          if (hCurr === 'LP' || hCurr === 'ALP') {
                               lpCol = c;
-                              if (String(row1[c + 1] || '').toUpperCase() === 'SP') {
+                              if (hNext === 'SP' || hNext === 'SPQ') {
                                   spCol = c + 1;
                               }
-                          } else if (String(row1[c] || '').toUpperCase() === 'SP') {
+                          } else if (hCurr === 'SP' || hCurr === 'SPQ') {
                               spCol = c;
                           } else {
                               lpCol = c;
@@ -1159,13 +1173,13 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
                   const todayStr = new Date().toISOString().split('T')[0];
 
                   for (const row of jsonRows) {
-                      const partNo = String(row['Part No'] ?? row['PartNo'] ?? row['partNo'] ?? '').trim();
+                      const partNo = String(row['Part No'] ?? row['PartNo'] ?? row['partNo'] ?? row['Article Number'] ?? row['ArticleNumber'] ?? '').trim();
                       if (!partNo) continue;
-                      const desc = String(row['Description'] ?? row['description'] ?? '').trim();
+                      const desc = String(row['Description'] ?? row['description'] ?? row['Article Description'] ?? row['ArticleDescription'] ?? '').trim();
                       if (desc.toLowerCase().includes('cutting charge') || desc.toLowerCase().includes('not in range')) continue;
 
-                      const rawLP = row['LP'] ?? row['LP (List Price)'] ?? row['List Price'] ?? row['New LP'];
-                      const rawSP = row['SP'] ?? row['SP (Special Price)'] ?? row['Special Price'] ?? row['New SP'];
+                      const rawLP = row['LP'] ?? row['LP (List Price)'] ?? row['List Price'] ?? row['New LP'] ?? row['ALP in Rs/Unit'] ?? row['ALP in Rs/Unit\n'] ?? row['ALP'];
+                      const rawSP = row['SP'] ?? row['SPQ'] ?? row['SP (Special Price)'] ?? row['Special Price'] ?? row['New SP'];
                       const rawFrom = row['Valid From'] ?? row['ValidFrom'] ?? row['New Valid From'];
                       const rawTo = row['Valid To'] ?? row['ValidTo'] ?? row['Valid Upto'] ?? row['ValidUpto'] ?? row['New Valid To'] ?? row['New Valid Upto'];
                       const rawImg = row['Image'] ?? row['ImageURL'] ?? row['imageUrl'] ?? row['Image URL'];
@@ -1327,6 +1341,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser }) =
               }
 
               alert(`Successfully saved to database:\n• ${updatedCount} existing products updated (prices replaced where valid from matched)\n• ${createdCount} new products created.`);
+              cachedProductsList = [];
               fetchProducts(false); // Refresh grid
               
           } catch(error) {

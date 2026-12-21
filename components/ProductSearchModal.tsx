@@ -261,8 +261,8 @@ export const ProductSearchModal: React.FC<ProductSearchModalProps> = ({ isOpen, 
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-right font-mono text-gray-700">₹{currentPrice && currentPrice.lp > 0 ? currentPrice.lp.toFixed(2) : 'N/A'}</td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-right font-mono text-gray-700">₹{currentPrice && currentPrice.sp > 0 ? currentPrice.sp.toFixed(2) : 'N/A'}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-right font-mono text-gray-700">₹{currentPrice && currentPrice.lp > 0 ? currentPrice.lp.toFixed(2) : (currentPrice && currentPrice.sp > 0 ? '0.00' : 'N/A')}</td>
+                      <td className="px-4 py-3 whitespace-nowrap text-xs text-right font-mono text-gray-700">{currentPrice && (currentPrice.sp > 0 || currentPrice.lp > 0) ? `₹${(Number(currentPrice.sp) || 0).toFixed(2)}` : '₹0.00'}</td>
                       <td className="px-4 py-3 whitespace-nowrap text-xs text-right font-mono text-gray-900 font-bold">₹{discountPrice.toFixed(2)}</td>
                       <td className="px-4 py-3 whitespace-nowrap text-center text-sm font-medium">
                         <button
