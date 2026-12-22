@@ -12,7 +12,7 @@ interface UserManagerProps {
 }
 
 const ROLES: User['role'][] = ['Admin', 'Sales Person', 'Management', 'SCM', 'Viewer', 'Customer'];
-const ALL_USER_NAMES: User['name'][] = ['Kumar', 'Vandita', 'Ranjan', 'Gurudatta', 'Purshothama', 'DC Venugopal', 'Rachana', 'Mohan', 'Geetha', ...SALES_PERSON_NAMES];
+const ALL_USER_NAMES: User['name'][] = ['Kumar', 'Vandita', 'Ranjan', 'Ganavi N U', 'Gurudatta', 'Purshothama', 'DC Venugopal', 'Rachana', 'Mohan', 'Geetha', ...SALES_PERSON_NAMES];
 
 export const UserManager: React.FC<UserManagerProps> = ({ users, setUsers, currentUser, customers }) => {
   const [editingUser, setEditingUser] = useState<Partial<User> | null>(null);
@@ -117,7 +117,10 @@ export const UserManager: React.FC<UserManagerProps> = ({ users, setUsers, curre
                     </>
                   ) : (
                     <>
-                      <td className="px-6 py-4 font-medium">{user.name}</td>
+                      <td className="px-6 py-4 font-medium">
+                        {user.name}
+                        {user.email && <div className="text-xs text-gray-500">{user.email}</div>}
+                      </td>
                       <td className="px-6 py-4">
                         {user.role}
                         {user.role === 'Customer' && user.customerId && (

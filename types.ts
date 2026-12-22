@@ -8,6 +8,7 @@ export interface User {
   password: string;
   role: UserRole;
   customerId?: number;
+  email?: string;
 }
 
 export interface QuotationActivityLog {

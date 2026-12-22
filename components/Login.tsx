@@ -85,7 +85,7 @@ export const Login: React.FC<LoginProps> = ({ onLogin, users, isLoading }) => {
                   >
                     <option value="" disabled className="text-slate-400">Select User...</option>
                     {employeeUsers.map(u => (
-                      <option key={u.name} value={u.name}>{u.name}</option>
+                      <option key={u.name} value={u.name}>{u.email ? `${u.name} (${u.email})` : u.name}</option>
                     ))}
                   </select>
                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400">

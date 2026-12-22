@@ -79,6 +79,8 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
       creatorName = 'Kumar N';
     } else if (creator === 'Vandita') {
       creatorName = 'Vandita';
+    } else if (creator === 'Ganavi N U') {
+      creatorName = 'Ganavi N U';
     }
 
     const message = `Dear Sir/Madam,

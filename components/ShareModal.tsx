@@ -32,6 +32,9 @@ const resolveCreatorDetails = (quotation: Quotation, salesPerson: SalesPerson | 
   } else if (creator === 'Vandita') {
     creatorName = 'Vandita';
     creatorPhone = '7829111594';
+  } else if (creator === 'Ganavi N U') {
+    creatorName = 'Ganavi N U';
+    creatorEmail = 'ganavinu@siddhikabel.com';
   } else if (salesPerson) {
     creatorName = salesPerson.name;
     creatorEmail = salesPerson.email || creatorEmail;

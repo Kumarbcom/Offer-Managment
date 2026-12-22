@@ -55,6 +55,7 @@ const PREPARER_DESIGNATIONS: Record<PreparedBy, string> = {
     'Kumar': 'Sales Coordinator',
     'Vandita': 'Sales Coordinator',
     'Ranjan': 'Sales Coordinator',
+    'Ganavi N U': 'Sales Coordinator',
 };
 
 

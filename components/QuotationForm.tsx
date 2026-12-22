@@ -496,6 +496,10 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
         if (me) defaultSalesPersonId = me.id;
     }
 
+    const defaultPreparedBy: PreparedBy = (PREPARED_BY_LIST as readonly string[]).includes(currentUser.name)
+      ? (currentUser.name as PreparedBy)
+      : 'Kumar';
+
     return {
       id: 0, // 0 indicates "New/Pending"
       quotationDate: getTodayDateString(),
@@ -505,7 +509,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       contactNumber: '',
       otherTerms: '± 5% Length Variation',
       paymentTerms: '100% Against Proforma Invoice',
-      preparedBy: 'Kumar' as PreparedBy,
+      preparedBy: defaultPreparedBy,
       productsBrand: 'Lapp',
       salesPersonId: defaultSalesPersonId,
       modeOfEnquiry: 'Customer Email',

@@ -5,6 +5,7 @@ export const USERS: User[] = [
   { name: 'Kumar', password: '123456', role: 'Admin' },
   { name: 'Vandita', password: '123456', role: 'Admin' },
   { name: 'Ranjan', password: '123456', role: 'Admin' },
+  { name: 'Ganavi N U', password: '123456', role: 'Admin', email: 'ganavinu@siddhikabel.com' },
 
   // Management
   { name: 'Gurudatta', password: '123456', role: 'Management' },

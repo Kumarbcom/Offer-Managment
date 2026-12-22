@@ -2,6 +2,7 @@
 import { supabase } from './supabaseClient';
 import type { Customer, Product, Quotation } from './types';
 import { idbGet } from './utils/idbStorage';
+import { USERS } from './auth';
 
 type TableName = 'salesPersons' | 'customers' | 'products' | 'quotations' | 'users' | 'deliveryChallans' | 'stockStatements' | 'pendingSOs';
 
@@ -352,12 +353,14 @@ export const mapFromSupabase = (tableName: TableName, item: any): any => {
     if (tableName === 'users') {
         const rawRole = item.role || '';
         const isCustomer = rawRole.startsWith('Customer:');
+        const staticMeta = USERS.find(u => u.name.trim().toLowerCase() === String(item.name || '').trim().toLowerCase());
         return {
             id: item.id ? Number(item.id) : undefined,
             name: item.name,
             password: item.password,
             role: isCustomer ? 'Customer' : rawRole,
-            customerId: isCustomer ? Number(rawRole.split(':')[1]) : undefined
+            customerId: isCustomer ? Number(rawRole.split(':')[1]) : undefined,
+            email: item.email || staticMeta?.email
         };
     }
 
