@@ -5,6 +5,7 @@ import { calculateQuotationTotals } from '../utils/calc';
 import { calculateQuotationDiff } from '../utils/quotationDiff';
 import { buildSelectionQueryParam } from '../utils/alternateParts';
 import { DEFAULT_LOGO_BASE64, getPublicAppBaseUrl } from '../constants';
+import { resolveSignerDetails } from '../utils/signature';
 
 export interface QuotationEmailDraftBoxProps {
   quotation: Quotation;
@@ -20,28 +21,14 @@ const formatInr = (val: number) =>
   '₹' + Math.abs(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const resolveCreatorDetails = (quotation: Quotation, salesPerson: SalesPerson | null) => {
-  const creator = quotation.preparedBy;
-  let creatorName = creator || 'Sales Co-Ordinator';
-  const creatorTitle = 'Sales Co-Ordinator';
-  let creatorPhone = '9620000947 / 9886058511';
-  let creatorEmail = 'sales@siddhikabel.com';
-
-  if (creator === 'Kumar') {
-    creatorName = 'Kumar N';
-    creatorPhone = '9620000947 / 9886058511';
-  } else if (creator === 'Vandita') {
-    creatorName = 'Vandita';
-    creatorPhone = '7829111594';
-  } else if (creator === 'Ganavi N U') {
-    creatorName = 'Ganavi N U';
-    creatorEmail = 'ganavinu@siddhikabel.com';
-  } else if (salesPerson) {
-    creatorName = salesPerson.name;
-    creatorEmail = salesPerson.email || creatorEmail;
-    creatorPhone = salesPerson.mobile || creatorPhone;
-  }
-
-  return { creatorName, creatorTitle, creatorPhone, creatorEmail, spFirstName: creatorName.split(' ')[0] };
+  const resolved = resolveSignerDetails(quotation.preparedBy, salesPerson);
+  return {
+    creatorName: resolved.name,
+    creatorTitle: resolved.title,
+    creatorPhone: resolved.phone,
+    creatorEmail: resolved.email,
+    spFirstName: resolved.firstName,
+  };
 };
 
 export const QuotationEmailDraftBox: React.FC<QuotationEmailDraftBoxProps> = ({
@@ -94,7 +81,7 @@ export const QuotationEmailDraftBox: React.FC<QuotationEmailDraftBoxProps> = ({
   }
 
   const getMailto = (subject: string, bodyText: string) =>
-    `mailto:sales@siddhikabel.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+    `mailto:${encodeURIComponent(creatorEmail || 'sales@siddhikabel.com')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
 
   const linkAccepted = getMailto(
     `Offer Accepted - ${qtnNoStr}`,

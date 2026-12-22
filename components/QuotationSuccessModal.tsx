@@ -3,6 +3,7 @@ import type { Quotation, Customer, SalesPerson } from '../types';
 import { getPublicAppBaseUrl } from '../constants';
 import { buildSelectionQueryParam } from '../utils/alternateParts';
 import { QuotationEmailDraftBox } from './ShareModal';
+import { resolveSignerDetails } from '../utils/signature';
 
 interface QuotationSuccessModalProps {
   isOpen: boolean;
@@ -71,17 +72,9 @@ export const QuotationSuccessModal: React.FC<QuotationSuccessModalProps> = ({
   const handleWhatsAppShare = () => {
     const waUrl = `${getPublicAppBaseUrl()}/?view_pdf=${quotation.id}&format=withAirFreight`;
 
-    const creator = quotation.preparedBy;
-    let creatorName = creator;
-    const creatorTitle = 'Sales Co-Ordinator';
-
-    if (creator === 'Kumar') {
-      creatorName = 'Kumar N';
-    } else if (creator === 'Vandita') {
-      creatorName = 'Vandita';
-    } else if (creator === 'Ganavi N U') {
-      creatorName = 'Ganavi N U';
-    }
+    const signer = resolveSignerDetails(quotation.preparedBy, salesPerson);
+    const creatorName = signer.name;
+    const creatorTitle = signer.title;
 
     const message = `Dear Sir/Madam,
             

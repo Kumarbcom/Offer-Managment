@@ -2194,7 +2194,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
           worksheet.addRow([]);
           worksheet.addRow([]);
           const signBottomArr = new Array(totalCols).fill("");
-          signBottomArr[totalCols - 4] = "Authorised Signatory";
+          signBottomArr[totalCols - 4] = formData.preparedBy ? `${formData.preparedBy} (Sales Coordinator)` : "Authorised Signatory";
           const signBottom = worksheet.addRow(signBottomArr);
           signBottom.getCell(totalCols - 3).font = headerFont;
           worksheet.mergeCells(signBottom.number, totalCols - 3, signBottom.number, totalCols);

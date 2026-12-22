@@ -2,6 +2,7 @@ import React, { useRef, useState, useMemo } from 'react';
 import type { User, SalesPerson, Quotation } from '../types';
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
 import { calculateTotalAmount } from '../utils/calc';
+import { resolveSignerDetails } from '../utils/signature';
 
 interface SalesPersonStatRow {
     id: number;
@@ -68,6 +69,7 @@ export const ManagementReportModal: React.FC<ManagementReportModalProps> = ({
     });
 
     const emailSubject = `[Weekly Review] Siddhi Kabel Corporation - Offer Management & Enquiry Performance (${dateRangeLabel})`;
+    const signer = resolveSignerDetails(currentUser?.name, null, salesPersons, currentUser);
 
     // Helper for status percentage
     const calcPct = (part: number, total: number) => {
@@ -195,11 +197,11 @@ export const ManagementReportModal: React.FC<ManagementReportModalProps> = ({
         text += `--------------------------------------------------\n`;
         text += `GRAND TOTAL: ${totalEnqCount} Enquiries | Value: ${formatCurrency(totalEnqVal)}\n\n`;
         text += `Thanks & Best Regards,\n\n`;
-        text += `Kumar N\n`;
-        text += `Sales Co-Ordinator\n`;
+        text += `${signer.name}\n`;
+        text += `${signer.title}\n`;
         text += `Siddhi Kabel Corporation Pvt Ltd\n`;
-        text += `✉ sales@siddhikabel.com\n`;
-        text += `📞 9620000947 / 9886058511\n`;
+        text += `✉ ${signer.email}\n`;
+        text += `📞 ${signer.phone}\n`;
         text += `📍 #3, 1st Main, 1st Block, BSK 3rd Stage, Bangalore – 560 085\n`;
         text += `🌐 www.siddhikabel.com\n`;
         return text;
@@ -793,14 +795,14 @@ export const ManagementReportModal: React.FC<ManagementReportModalProps> = ({
                                                 className="w-20 h-20 object-contain border border-slate-200 rounded p-1 bg-white shrink-0"
                                             />
                                             <div className="text-xs text-slate-800 space-y-0.5">
-                                                <div className="font-bold text-slate-900 text-sm">Kumar N</div>
-                                                <div className="font-bold text-slate-800">Sales Co-Ordinator</div>
+                                                <div className="font-bold text-slate-900 text-sm">{signer.name}</div>
+                                                <div className="font-bold text-slate-800">{signer.title}</div>
                                                 <div className="font-bold text-slate-800 pb-1">Siddhi Kabel Corporation Pvt Ltd</div>
                                                 <div className="text-slate-600">
-                                                    ✉ <a href="mailto:sales@siddhikabel.com" className="text-blue-600 underline font-medium">sales@siddhikabel.com</a>
+                                                    ✉ <a href={`mailto:${signer.email}`} className="text-blue-600 underline font-medium">{signer.email}</a>
                                                 </div>
                                                 <div className="text-slate-600">
-                                                    📞 9620000947 / 9886058511
+                                                    📞 {signer.phone}
                                                 </div>
                                                 <div className="text-slate-600">
                                                     📍 #3, 1st Main, 1st Block, BSK 3rd Stage, Bangalore – 560 085
@@ -1223,14 +1225,14 @@ export const ManagementReportModal: React.FC<ManagementReportModalProps> = ({
                                         />
                                     </td>
                                     <td valign="top" style={{ fontSize: '13px', color: '#0f172a', lineHeight: '1.45' }}>
-                                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#0f172a' }}>Kumar N</div>
-                                        <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0f172a', marginTop: '2px' }}>Sales Co-Ordinator</div>
+                                        <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#0f172a' }}>{signer.name}</div>
+                                        <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0f172a', marginTop: '2px' }}>{signer.title}</div>
                                         <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0f172a', marginTop: '2px', marginBottom: '6px' }}>Siddhi Kabel Corporation Pvt Ltd</div>
                                         <div style={{ fontSize: '12px', color: '#1e293b', marginTop: '3px' }}>
-                                            <span style={{ fontSize: '14px' }}>✉</span>&nbsp;<a href="mailto:sales@siddhikabel.com" style={{ color: '#2563eb', textDecoration: 'underline', fontWeight: 500 }}>sales@siddhikabel.com</a>
+                                            <span style={{ fontSize: '14px' }}>✉</span>&nbsp;<a href={`mailto:${signer.email}`} style={{ color: '#2563eb', textDecoration: 'underline', fontWeight: 500 }}>{signer.email}</a>
                                         </div>
                                         <div style={{ fontSize: '12px', color: '#1e293b', marginTop: '3px' }}>
-                                            <span style={{ color: '#e11d48', fontSize: '14px' }}>📞</span>&nbsp;9620000947 / 9886058511
+                                            <span style={{ color: '#e11d48', fontSize: '14px' }}>📞</span>&nbsp;{signer.phone}
                                         </div>
                                         <div style={{ fontSize: '12px', color: '#1e293b', marginTop: '3px' }}>
                                             <span style={{ color: '#e11d48', fontSize: '14px' }}>📍</span>&nbsp;#3, 1st Main, 1st Block, BSK 3rd Stage, Bangalore – 560 085

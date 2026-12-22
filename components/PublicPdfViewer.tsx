@@ -9,6 +9,7 @@ import { QuotationDiffModal } from './QuotationDiffModal';
 import { DEFAULT_LOGO_BASE64, getPublicAppBaseUrl } from '../constants';
 import { idbGet } from '../utils/idbStorage';
 import { calculateQuotationTotals } from '../utils/calc';
+import { resolveSignerDetails } from '../utils/signature';
 import {
     computeQuotationDisplayGroups,
     applySelectionCodesToQuotation,
@@ -308,11 +309,12 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
         discountStructure: { singleCore: 0, multiCore: 0, specialCable: 0, accessories: 0 }
     };
 
+    const signerFallback = resolveSignerDetails(quotation.preparedBy);
     const effectiveSalesPerson = salesPerson || {
         id: quotation.salesPersonId || 0,
-        name: quotation.preparedBy || 'Sales Coordinator',
-        email: 'sales@siddhikabel.com',
-        mobile: '9620000947'
+        name: signerFallback.name,
+        email: signerFallback.email,
+        mobile: signerFallback.phone
     };
 
     const handleSelectAlternateOption = (groupIndex: number, chosenCode: string) => {
