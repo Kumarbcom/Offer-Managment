@@ -20,6 +20,7 @@ import { searchProducts, addProductsBatch, updateProduct, getProductsByIds, getP
 import { generateFormattedQuotationNumber } from '../utils/quotationNumber';
 import { numberToWords } from '../utils/numberToWords';
 import { getPriceForDate, isPriceOlderThanThreshold, isItemPriceOlderThanThreshold, isPriceEntryOlderThanThreshold, parseProductDate, THRESHOLD_DATE_DISPLAY } from '../utils/priceUtils';
+import { resolveSignerDetails } from '../utils/signature';
 
 declare var XLSX: any;
 
@@ -2194,7 +2195,9 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
           worksheet.addRow([]);
           worksheet.addRow([]);
           const signBottomArr = new Array(totalCols).fill("");
-          signBottomArr[totalCols - 4] = formData.preparedBy ? `${formData.preparedBy} (Sales Coordinator)` : "Authorised Signatory";
+          signBottomArr[totalCols - 4] = formData.preparedBy
+            ? `${formData.preparedBy} (${resolveSignerDetails(formData.preparedBy).title})`
+            : "Authorised Signatory";
           const signBottom = worksheet.addRow(signBottomArr);
           signBottom.getCell(totalCols - 3).font = headerFont;
           worksheet.mergeCells(signBottom.number, totalCols - 3, signBottom.number, totalCols);

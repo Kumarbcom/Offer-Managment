@@ -11,7 +11,7 @@ export interface SignerDetails {
 const KNOWN_SIGNERS: Record<string, { name: string; title: string; phone: string; email: string }> = {
   kumar: {
     name: 'Kumar N',
-    title: 'Sales Co-Ordinator',
+    title: 'Senior officer Internal Sales',
     phone: '9620000947 / 9886058511',
     email: 'sales@siddhikabel.com',
   },
@@ -30,7 +30,7 @@ const KNOWN_SIGNERS: Record<string, { name: string; title: string; phone: string
   'ganavi n u': {
     name: 'Ganavi N U',
     title: 'Sales Co-Ordinator',
-    phone: '080-26720440',
+    phone: '9620000947 / 9886058511',
     email: 'ganavinu@siddhikabel.com',
   },
 };
