@@ -30,12 +30,14 @@ export const AlternateSlNoCell: React.FC<AlternateSlNoCellProps> = ({ row, onSel
     return <span className="text-slate-700 font-medium">{row.slNumber}</span>;
   }
 
+  const interactive = Boolean(onSelectOption && row.groupIndex >= 0);
+
   return (
-    <div className="flex flex-col items-center justify-center gap-1">
+    <div className="flex flex-col items-center justify-start gap-1">
       <div className="flex items-center justify-center gap-0.5 leading-none">
         <span className="text-slate-900 font-extrabold text-[11px]">{row.slNumber}</span>
         <span
-          className={`text-[8px] font-extrabold px-1 py-0.5 rounded uppercase ${
+          className={`${interactive ? 'hidden print:inline-block' : 'inline-block'} text-[8px] font-extrabold px-1 py-0.5 rounded uppercase ${
             row.isAlternateChosen
               ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
               : 'bg-indigo-100 text-indigo-800 border border-indigo-200'
@@ -46,8 +48,8 @@ export const AlternateSlNoCell: React.FC<AlternateSlNoCellProps> = ({ row, onSel
         </span>
       </div>
 
-      {onSelectOption && row.groupIndex >= 0 && (
-        <div className="no-print print:hidden flex flex-wrap items-center justify-center gap-1 mt-0.5">
+      {interactive && (
+        <div className="no-print print:hidden inline-flex rounded border border-slate-300 overflow-hidden bg-white divide-x divide-slate-200 shadow-2xs">
           {row.group.options.map(opt => {
             const unitPrice = opt.item.price * (1 - (parseFloat(String(opt.item.discount)) || 0) / 100);
             const qty = opt.item.moq || opt.item.req || 0;
@@ -55,12 +57,12 @@ export const AlternateSlNoCell: React.FC<AlternateSlNoCellProps> = ({ row, onSel
               <button
                 key={opt.code}
                 type="button"
-                onClick={() => onSelectOption(row.groupIndex, opt.code)}
+                onClick={() => onSelectOption!(row.groupIndex, opt.code)}
                 title={`Select Sub SL No ${opt.letter}: ${opt.item.partNo || 'N/A'} — ${opt.item.description} (₹${unitPrice.toFixed(2)} × ${qty})`}
-                className={`px-1.5 py-0.5 rounded text-[9px] font-bold leading-none border transition-all cursor-pointer ${
+                className={`px-1.5 py-0.5 text-[9px] font-bold leading-none transition-colors cursor-pointer ${
                   opt.isSelected
-                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-indigo-500 hover:bg-indigo-50'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                 }`}
               >
                 {opt.letter}
@@ -99,54 +101,82 @@ export const AlternateDescriptionStrip: React.FC<AlternateDescriptionStripProps>
   const primaryTotal = primaryUnit * (primaryOpt.item.moq || primaryOpt.item.req || 0);
 
   return (
-    <div className="no-print print:hidden mt-1.5 pt-1 border-t border-slate-200/80 flex flex-wrap items-center gap-1 text-[9px]">
-      <span className="font-bold text-slate-500 uppercase tracking-tight">Sub SL:</span>
-      {row.group.options.map(opt => {
-        const qty = opt.item.moq || opt.item.req || 0;
-        const unitPrice = opt.item.price * (1 - (parseFloat(String(opt.item.discount)) || 0) / 100);
-        const diff = Math.round(unitPrice * qty - primaryTotal);
-        const interactive = Boolean(onSelectOption && row.groupIndex >= 0);
-        const thumbUrl = resolveProductImage(opt.item, productImageMap);
+    <div className="no-print print:hidden mt-1.5 pt-1.5 border-t border-slate-200/80 space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+          Sub SL Options
+        </span>
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[8.5px] font-bold leading-none cursor-pointer transition-colors whitespace-nowrap"
+        >
+          {isExpanded ? 'Hide Compare ▲' : 'Compare Photos & Specs ▾'}
+        </button>
+      </div>
 
-        return (
-          <button
-            key={opt.code}
-            type="button"
-            disabled={!interactive}
-            onClick={() => interactive && onSelectOption!(row.groupIndex, opt.code)}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors ${
-              opt.isSelected
-                ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold'
-                : 'bg-slate-50 border-slate-300 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/70'
-            } ${interactive ? 'cursor-pointer' : 'cursor-default'}`}
-          >
-            {thumbUrl && (
-              <img
-                key={thumbUrl}
-                src={thumbUrl}
-                alt={opt.item.partNo || opt.letter}
-                className="w-4 h-4 object-contain rounded bg-white border border-slate-200 shrink-0"
-                onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
-              />
-            )}
-            <span>{opt.isSelected ? '●' : '○'} {opt.letter}:</span>
-            <span className="font-mono">{opt.item.partNo || 'N/A'}</span>
-            <span className="text-slate-500">(₹{unitPrice.toFixed(2)})</span>
-            {opt.index !== primaryOpt.index && diff !== 0 && (
-              <span className={diff < 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-semibold'}>
-                {diff < 0 ? `-${Math.abs(diff).toLocaleString('en-IN')}` : `+${diff.toLocaleString('en-IN')}`}
-              </span>
-            )}
-          </button>
-        );
-      })}
-      <button
-        type="button"
-        onClick={onToggleExpand}
-        className="ml-auto px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold cursor-pointer"
-      >
-        {isExpanded ? 'Hide Compare ▲' : 'Compare Photos & Specs ▾'}
-      </button>
+      <div className="flex flex-col gap-1">
+        {row.group.options.map(opt => {
+          const qty = opt.item.moq || opt.item.req || 0;
+          const unitPrice = opt.item.price * (1 - (parseFloat(String(opt.item.discount)) || 0) / 100);
+          const diff = Math.round(unitPrice * qty - primaryTotal);
+          const interactive = Boolean(onSelectOption && row.groupIndex >= 0);
+          const thumbUrl = resolveProductImage(opt.item, productImageMap);
+
+          return (
+            <button
+              key={opt.code}
+              type="button"
+              disabled={!interactive}
+              onClick={() => interactive && onSelectOption!(row.groupIndex, opt.code)}
+              className={`w-full flex items-center justify-between gap-2 px-1.5 py-1 rounded border text-[9px] leading-tight text-left transition-colors ${
+                opt.isSelected
+                  ? 'bg-emerald-50/70 border-emerald-400 text-emerald-950'
+                  : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50'
+              } ${interactive ? 'cursor-pointer' : 'cursor-default'}`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`w-4 h-4 rounded flex items-center justify-center text-[8.5px] font-extrabold shrink-0 ${
+                    opt.isSelected ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {opt.letter}
+                </span>
+                {thumbUrl && (
+                  <img
+                    key={thumbUrl}
+                    src={thumbUrl}
+                    alt={opt.item.partNo || opt.letter}
+                    className="w-4 h-4 object-contain rounded bg-white border border-slate-200 shrink-0"
+                    onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
+                  />
+                )}
+                <span className={`font-mono truncate ${opt.isSelected ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
+                  {opt.item.partNo || 'N/A'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                <span className={opt.isSelected ? 'font-bold text-slate-900' : 'text-slate-600'}>
+                  ₹{unitPrice.toFixed(2)}
+                </span>
+                {opt.index !== primaryOpt.index && diff !== 0 ? (
+                  <span
+                    className={`px-1 py-0.5 rounded text-[8px] font-bold ${
+                      diff < 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {diff < 0 ? `-₹${Math.abs(diff).toLocaleString('en-IN')}` : `+₹${diff.toLocaleString('en-IN')}`}
+                  </span>
+                ) : opt.isSelected ? (
+                  <span className="text-[8.5px] font-extrabold text-emerald-700">✓</span>
+                ) : null}
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 };

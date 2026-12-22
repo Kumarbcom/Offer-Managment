@@ -188,7 +188,7 @@ export const QuotationPrintViewWithAirFreight: React.FC<QuotationPrintViewProps>
                                             <AlternateSlNoCell row={row} onSelectOption={onSelectOption} />
                                         </td>
                                         {showImages && (
-                                            <td className="p-2 text-center align-middle">
+                                            <td className="p-2 text-center align-top">
                                                 {effectiveImageUrl ? (
                                                     <div 
                                                         className="relative group inline-block cursor-zoom-in"
@@ -230,20 +230,20 @@ export const QuotationPrintViewWithAirFreight: React.FC<QuotationPrintViewProps>
                                                 onSelectOption={onSelectOption}
                                             />
                                         </td>
-                                        <td className="p-2 text-center text-slate-700">{item.moq}</td>
-                                        <td className="p-2 text-center text-slate-700">{item.req}</td>
-                                        <td className="p-2 text-center text-slate-700">{item.uom}</td>
-                                        <td className="p-2 text-right text-slate-700">{unitPrice.toFixed(2)}</td>
-                                        <td className="p-2 text-right text-slate-800">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="p-2 text-center">
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.moq}</td>
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.req}</td>
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.uom}</td>
+                                        <td className="p-2 text-right text-slate-700 align-top tabular-nums">{unitPrice.toFixed(2)}</td>
+                                        <td className="p-2 text-right text-slate-800 align-top tabular-nums">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className="p-2 text-center align-top">
                                             <span className="text-[9px] text-slate-700">
                                                 {item.stockStatus}
                                             </span>
                                         </td>
-                                        <td className="p-2 text-right text-slate-600 font-semibold">{freightPerUnit > 0 ? freightPerUnit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}</td>
-                                        <td className="p-2 text-right text-slate-700 font-semibold bg-slate-50">{freightAmount > 0 ? freightAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}</td>
-                                        <td className="p-2 text-center text-slate-500">{(item.airFreight && item.airFreightDetails) ? item.airFreightDetails.airFreightLeadTime : '-'}</td>
-                                        <td className="p-2 text-right text-slate-700">{totalWithFreight.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className="p-2 text-right text-slate-600 font-semibold align-top tabular-nums">{freightPerUnit > 0 ? freightPerUnit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}</td>
+                                        <td className="p-2 text-right text-slate-700 font-semibold bg-slate-50 align-top tabular-nums">{freightAmount > 0 ? freightAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}</td>
+                                        <td className="p-2 text-center text-slate-500 align-top">{(item.airFreight && item.airFreightDetails) ? item.airFreightDetails.airFreightLeadTime : '-'}</td>
+                                        <td className="p-2 text-right text-slate-700 align-top tabular-nums">{totalWithFreight.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                     </tr>
                                     {row.isMultiOption && isExpanded && (
                                         <AlternateInlineCompareRow

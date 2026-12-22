@@ -173,7 +173,7 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                                             <AlternateSlNoCell row={row} onSelectOption={onSelectOption} />
                                         </td>
                                         {showImages && (
-                                            <td className="p-2 text-center align-middle">
+                                            <td className="p-2 text-center align-top">
                                                 {effectiveImageUrl ? (
                                                     <div 
                                                         className="relative group inline-block cursor-zoom-in"
@@ -215,14 +215,14 @@ export const QuotationPrintViewDiscounted: React.FC<QuotationPrintViewProps> = (
                                                 onSelectOption={onSelectOption}
                                             />
                                         </td>
-                                        <td className="p-2 text-center text-slate-700">{item.moq}</td>
-                                        <td className="p-2 text-center text-slate-700">{item.req}</td>
-                                        <td className="p-2 text-center text-slate-700">{item.uom}</td>
-                                        <td className="p-2 text-right text-slate-700">{item.price.toFixed(2)}</td>
-                                        <td className="p-2 text-center text-slate-700 bg-slate-50">{item.discount}%</td>
-                                        <td className="p-2 text-right text-slate-700">{unitPrice.toFixed(2)}</td>
-                                        <td className="p-2 text-right text-slate-700">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="p-2 text-center">
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.moq}</td>
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.req}</td>
+                                        <td className="p-2 text-center text-slate-700 align-top">{item.uom}</td>
+                                        <td className="p-2 text-right text-slate-700 align-top tabular-nums">{item.price.toFixed(2)}</td>
+                                        <td className="p-2 text-center text-slate-700 bg-slate-50 align-top tabular-nums">{item.discount}%</td>
+                                        <td className="p-2 text-right text-slate-700 align-top tabular-nums">{unitPrice.toFixed(2)}</td>
+                                        <td className="p-2 text-right text-slate-700 align-top tabular-nums">{amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className="p-2 text-center align-top">
                                             <span className="text-[9px] text-slate-700">
                                                 {item.stockStatus}
                                             </span>
