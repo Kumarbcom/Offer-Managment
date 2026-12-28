@@ -333,8 +333,15 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
                     return (
                       <tr key={item.key || idx} className={`${rowBg} transition-colors`}>
                         {/* # */}
-                        <td className="p-1.5 text-center font-bold text-slate-500 border-r border-slate-200">
-                          {idx + 1}
+                        <td
+                          className="p-1.5 text-center font-bold text-slate-500 border-r border-slate-200"
+                          title={
+                            item.initialSlNo !== undefined && item.finalSlNo !== undefined && item.initialSlNo !== item.finalSlNo
+                              ? `Original Sl. No ${item.initialSlNo} (Final Sl. No ${item.finalSlNo})`
+                              : undefined
+                          }
+                        >
+                          {item.slNo}
                         </td>
 
                         {/* Part No & Description */}

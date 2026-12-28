@@ -9,6 +9,9 @@ export interface DiffFieldChange<T = any> {
 
 export interface QuotationItemDiff {
   key: string;
+  slNo: number;
+  initialSlNo?: number;
+  finalSlNo?: number;
   status: 'added' | 'removed' | 'modified' | 'unchanged';
   partNo: string;
   description: string;
@@ -178,6 +181,9 @@ export function calculateQuotationDiff(
 
       diffItems.push({
         key: `match_${matchIdx}_${cIdx}`,
+        slNo: matchIdx + 1,
+        initialSlNo: matchIdx + 1,
+        finalSlNo: cIdx + 1,
         status: isModified ? 'modified' : 'unchanged',
         partNo: cItem.partNo || iItem.partNo || '',
         description: cItem.description || iItem.description || '',
@@ -257,6 +263,9 @@ export function calculateQuotationDiff(
 
       diffItems.push({
         key: `replace_${cIdx}`,
+        slNo: cIdx + 1,
+        initialSlNo: cIdx + 1,
+        finalSlNo: cIdx + 1,
         status: isModified ? 'modified' : 'unchanged',
         partNo: cItem.partNo || iItem.partNo || '',
         description: cItem.description || iItem.description || '',
@@ -314,6 +323,8 @@ export function calculateQuotationDiff(
 
       diffItems.push({
         key: `added_${cIdx}`,
+        slNo: cIdx + 1,
+        finalSlNo: cIdx + 1,
         status: 'added',
         partNo: cItem.partNo || '',
         description: cItem.description || '',
@@ -367,6 +378,8 @@ export function calculateQuotationDiff(
 
       diffItems.push({
         key: `removed_${iIdx}`,
+        slNo: iIdx + 1,
+        initialSlNo: iIdx + 1,
         status: 'removed',
         partNo: iItem.partNo || '',
         description: iItem.description || '',
@@ -409,6 +422,15 @@ export function calculateQuotationDiff(
         hasStockStatusChanged: Boolean(iItem.stockStatus),
       });
     }
+  });
+
+  // Preserve original offer row order (matched, replaced, and removed items sorted by initialSlNo;
+  // newly added items placed after original lines in finalSlNo order).
+  diffItems.sort((a, b) => {
+    const aOrder = a.initialSlNo !== undefined ? a.initialSlNo : initialItems.length + (a.finalSlNo ?? 0);
+    const bOrder = b.initialSlNo !== undefined ? b.initialSlNo : initialItems.length + (b.finalSlNo ?? 0);
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    return (a.finalSlNo ?? 0) - (b.finalSlNo ?? 0);
   });
 
   // Totals calculation (counting active selected options for alternate groups)
