@@ -32,14 +32,36 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
     cachedSalesPersons,
 }) => {
     const [mode, setMode] = useState<string>(format || 'standard');
+    const [viewRevision, setViewRevision] = useState<'current' | 'initial'>('current');
     const [quotation, setQuotation] = useState<Quotation | null>(null);
     const [selParam, setSelParam] = useState<string>(() => new URLSearchParams(window.location.search).get('sel') || '');
     const [copiedSelectionLink, setCopiedSelectionLink] = useState(false);
+
+    const hasRevisionSnapshot = Boolean(
+        quotation &&
+        quotation.initialSnapshot &&
+        Array.isArray(quotation.initialSnapshot.details) &&
+        quotation.initialSnapshot.details.length > 0 &&
+        (quotation.revisionNumber || 0) > 0
+    );
 
     const effectiveQuotation = useMemo(
         () => (quotation ? applySelectionCodesToQuotation(quotation, selParam) : null),
         [quotation, selParam]
     );
+    const initialQuotation = useMemo(() => {
+        if (!quotation || !hasRevisionSnapshot || !quotation.initialSnapshot) return null;
+        return {
+            ...quotation,
+            quotationDate: quotation.initialSnapshot.quotationDate || quotation.quotationDate,
+            details: quotation.initialSnapshot.details,
+            otherTerms: quotation.initialSnapshot.otherTerms ?? quotation.otherTerms,
+            paymentTerms: quotation.initialSnapshot.paymentTerms ?? quotation.paymentTerms,
+            gstAdded: quotation.initialSnapshot.gstAdded ?? quotation.gstAdded,
+            revisionNumber: 0,
+        } as Quotation;
+    }, [quotation, hasRevisionSnapshot]);
+    const displayedQuotation = (viewRevision === 'initial' && initialQuotation) ? initialQuotation : effectiveQuotation;
     const displayGroups = useMemo(
         () => computeQuotationDisplayGroups(effectiveQuotation?.details || []),
         [effectiveQuotation]
@@ -335,42 +357,75 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
     return (
         <div className="bg-white min-h-screen pb-10">
             {/* Top Toolbar */}
-            <div className="bg-slate-900 text-white p-3 flex justify-between items-center print:hidden mb-4 shadow-md sticky top-0 z-50">
+            <div className="bg-slate-900 text-white p-3 flex flex-wrap justify-between items-center gap-2 print:hidden mb-4 shadow-md sticky top-0 z-50">
                 <div className="flex items-center gap-2">
                     <span className="font-bold text-sm tracking-wide">Siddhi Kabel Corporation</span>
+                    {hasRevisionSnapshot && mode !== 'comparison' && (
+                        <span className={`text-[10px] font-black px-2 py-0.5 rounded uppercase ${viewRevision === 'initial' ? 'bg-slate-600 text-slate-100' : 'bg-indigo-500 text-white'}`}>
+                            {viewRevision === 'initial' ? 'Initial Offer (Rev 0)' : `Revised Offer (Rev ${quotation.revisionNumber || 1})`}
+                        </span>
+                    )}
                     {mode === 'comparison' && (
                         <span className="bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded uppercase">
                             Revision Analysis
                         </span>
                     )}
                 </div>
-                <div className="flex items-center gap-2">
-                    {mode === 'comparison' ? (
-                        <button 
-                            type="button"
-                            onClick={() => {
-                                setMode('standard');
-                                const selQ = selParam ? `&sel=${encodeURIComponent(selParam)}` : '';
-                                window.history.replaceState({}, '', `?view_pdf=${quotation.id}&format=standard${selQ}`);
-                            }}
-                            className="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded text-xs font-bold transition-colors cursor-pointer"
-                        >
-                            View Standard Offer
-                        </button>
-                    ) : (
-                        (quotation.revisionNumber && quotation.revisionNumber > 0) && (
-                            <button 
+                <div className="flex flex-wrap items-center gap-2">
+                    {hasRevisionSnapshot && (
+                        <div className="inline-flex rounded-md overflow-hidden border border-slate-700 bg-slate-800 text-xs font-bold">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setViewRevision('initial');
+                                    if (mode === 'comparison') {
+                                        setMode('standard');
+                                        const selQ = selParam ? `&sel=${encodeURIComponent(selParam)}` : '';
+                                        window.history.replaceState({}, '', `?view_pdf=${quotation.id}&format=standard${selQ}`);
+                                    }
+                                }}
+                                className={`px-3 py-1.5 transition-colors cursor-pointer ${
+                                    mode !== 'comparison' && viewRevision === 'initial'
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : 'text-slate-200 hover:bg-slate-700'
+                                }`}
+                            >
+                                Initial Offer (Rev 0)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setViewRevision('current');
+                                    if (mode === 'comparison') {
+                                        setMode('standard');
+                                        const selQ = selParam ? `&sel=${encodeURIComponent(selParam)}` : '';
+                                        window.history.replaceState({}, '', `?view_pdf=${quotation.id}&format=standard${selQ}`);
+                                    }
+                                }}
+                                className={`px-3 py-1.5 transition-colors cursor-pointer border-l border-slate-700 ${
+                                    mode !== 'comparison' && viewRevision === 'current'
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'text-slate-200 hover:bg-slate-700'
+                                }`}
+                            >
+                                Revised Offer (Rev {quotation.revisionNumber || 1})
+                            </button>
+                            <button
                                 type="button"
                                 onClick={() => {
                                     setMode('comparison');
                                     const selQ = selParam ? `&sel=${encodeURIComponent(selParam)}` : '';
                                     window.history.replaceState({}, '', `?view_pdf=${quotation.id}&format=comparison${selQ}`);
                                 }}
-                                className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 rounded text-xs font-bold transition-colors cursor-pointer"
+                                className={`px-3 py-1.5 transition-colors cursor-pointer border-l border-slate-700 ${
+                                    mode === 'comparison'
+                                        ? 'bg-amber-500 text-slate-950'
+                                        : 'text-amber-300 hover:bg-slate-700'
+                                }`}
                             >
-                                View Revision Variance
+                                Comparison
                             </button>
-                        )
+                        </div>
                     )}
                     <button 
                         onClick={() => window.print()}
@@ -383,6 +438,24 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                     </button>
                 </div>
             </div>
+
+            {/* Banner clarifying which revision is displayed */}
+            {hasRevisionSnapshot && mode !== 'comparison' && viewRevision === 'initial' && (
+                <div className="max-w-4xl mx-auto px-2 sm:px-0 mb-3 print:hidden">
+                    <div className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shadow-xs">
+                        <span>
+                            <strong>Viewing Initial Offer (Rev 0)</strong> — original quotation before revision.
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setViewRevision('current')}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 rounded text-xs font-bold cursor-pointer"
+                        >
+                            Switch to Revised Offer (Rev {quotation.revisionNumber || 1})
+                        </button>
+                    </div>
+                </div>
+            )}
             
             {/* Slim Inline Alternate Confirmation Bar */}
             {effectiveQuotation && displayGroups.multiOptionGroups.length > 0 && (() => {
@@ -451,7 +524,8 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
 
             <div id="print-area" className="flex justify-center">
                 {(() => {
-                    const hasAnyImages = (effectiveQuotation!.details || []).some(item => {
+                    const activeDocQuotation = displayedQuotation || effectiveQuotation!;
+                    const hasAnyImages = (activeDocQuotation.details || []).some(item => {
                         if (item.imageUrl) return true;
                         const cleanP = (item.partNo || '').trim();
                         const unpadded = cleanP.replace(/^0+/, '');
@@ -462,42 +536,43 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                             (item.productId && productImageMap.get(String(item.productId)))
                         );
                     });
+                    const selectHandler = viewRevision === 'initial' ? undefined : handleSelectAlternateOption;
                     return (
                         <>
                 {mode === 'standard' && (
                     <QuotationPrintView 
-                        quotation={effectiveQuotation!} 
+                        quotation={activeDocQuotation} 
                         allQuotations={allQuotations} 
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
                         showImages={hasAnyImages} 
                         productImageMap={productImageMap}
-                        onSelectOption={handleSelectAlternateOption}
+                        onSelectOption={selectHandler}
                     />
                 )}
                 {mode === 'discounted' && (
                     <QuotationPrintViewDiscounted 
-                        quotation={effectiveQuotation!} 
+                        quotation={activeDocQuotation} 
                         allQuotations={allQuotations} 
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
                         showImages={hasAnyImages} 
                         productImageMap={productImageMap}
-                        onSelectOption={handleSelectAlternateOption}
+                        onSelectOption={selectHandler}
                     />
                 )}
                 {mode === 'withAirFreight' && (
                     <QuotationPrintViewWithAirFreight 
-                        quotation={effectiveQuotation!} 
+                        quotation={activeDocQuotation} 
                         allQuotations={allQuotations} 
                         customer={effectiveCustomer} 
                         salesPerson={effectiveSalesPerson} 
                         logoUrl={DEFAULT_LOGO_BASE64} 
                         showImages={hasAnyImages} 
                         productImageMap={productImageMap}
-                        onSelectOption={handleSelectAlternateOption}
+                        onSelectOption={selectHandler}
                     />
                 )}
                         </>
