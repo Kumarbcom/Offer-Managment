@@ -203,9 +203,14 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                         }
                     }
 
+                    const pNoArr = Array.from(pNoCandidates);
                     Promise.all([
-                        pIds.length > 0 ? getProductsByIds(pIds) : Promise.resolve([]),
-                        pNoCandidates.size > 0 ? getProductsByPartNos(Array.from(pNoCandidates)) : Promise.resolve([]),
+                        pIds.length > 0 && supabase
+                            ? supabase.from('products').select('id, partNo, prices').in('id', pIds).then(r => (r.data || []).map((row: any) => mapFromSupabase('products', row) as Product))
+                            : Promise.resolve([]),
+                        pNoArr.length > 0 && supabase
+                            ? supabase.from('products').select('id, partNo, prices').in('partNo', pNoArr).then(r => (r.data || []).map((row: any) => mapFromSupabase('products', row) as Product))
+                            : Promise.resolve([]),
                     ]).then(([byId, byPart]) => {
                         if (!isMounted) return;
                         const combined = [...byId, ...byPart];
@@ -233,16 +238,20 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                             }
                         }
 
-                        // Also retain any imageUrl already present on quotation details
+                        // Only fall back to item.imageUrl if the live Product Master has no image for that item
                         for (const item of targetQuotation.details || []) {
                             if (item.imageUrl) {
-                                if (item.productId) resolvedMapForView.set(String(item.productId), item.imageUrl);
+                                if (item.productId && !resolvedMapForView.has(String(item.productId))) {
+                                    resolvedMapForView.set(String(item.productId), item.imageUrl);
+                                }
                                 if (item.partNo) {
                                     const clean = item.partNo.trim();
-                                    resolvedMapForView.set(clean, item.imageUrl);
-                                    resolvedMapForView.set(clean.toLowerCase(), item.imageUrl);
+                                    if (!resolvedMapForView.has(clean)) resolvedMapForView.set(clean, item.imageUrl);
+                                    if (!resolvedMapForView.has(clean.toLowerCase())) resolvedMapForView.set(clean.toLowerCase(), item.imageUrl);
                                     const unpadded = clean.replace(/^0+/, '');
-                                    if (unpadded) resolvedMapForView.set(unpadded.toLowerCase(), item.imageUrl);
+                                    if (unpadded && !resolvedMapForView.has(unpadded.toLowerCase())) {
+                                        resolvedMapForView.set(unpadded.toLowerCase(), item.imageUrl);
+                                    }
                                 }
                             }
                         }
@@ -259,17 +268,15 @@ export const PublicPdfViewer: React.FC<PublicPdfViewerProps> = ({
                             if (!prev || !prev.details) return prev;
                             let changed = false;
                             const enrichedDetails = prev.details.map(item => {
-                                if (!item.imageUrl) {
-                                    const cleanPNo = (item.partNo || '').trim().toLowerCase();
-                                    const unpadded = cleanPNo.replace(/^0+/, '');
-                                    const matched =
-                                        (item.productId && prodMap.get(item.productId)?.imageUrl) ||
-                                        (cleanPNo && partImgMap.get(cleanPNo)) ||
-                                        (unpadded && partImgMap.get(unpadded));
-                                    if (matched) {
-                                        changed = true;
-                                        return { ...item, imageUrl: matched };
-                                    }
+                                const cleanPNo = (item.partNo || '').trim().toLowerCase();
+                                const unpadded = cleanPNo.replace(/^0+/, '');
+                                const matched =
+                                    (item.productId && prodMap.get(item.productId)?.imageUrl) ||
+                                    (cleanPNo && partImgMap.get(cleanPNo)) ||
+                                    (unpadded && partImgMap.get(unpadded));
+                                if (matched && matched !== item.imageUrl) {
+                                    changed = true;
+                                    return { ...item, imageUrl: matched };
                                 }
                                 return item;
                             });

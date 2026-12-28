@@ -3,17 +3,18 @@ import type { QuotationItem } from '../types';
 import type { PrintDisplayRow } from '../utils/alternateParts';
 
 export const resolveProductImage = (item: QuotationItem, productImageMap?: Map<string, string>): string | undefined => {
-  if (item.imageUrl) return item.imageUrl;
-  if (!productImageMap) return undefined;
-  const cleanP = (item.partNo || '').trim();
-  const unpadded = cleanP.replace(/^0+/, '');
-  return (
-    (cleanP ? productImageMap.get(cleanP) : undefined) ||
-    (cleanP ? productImageMap.get(cleanP.toLowerCase()) : undefined) ||
-    (unpadded ? productImageMap.get(unpadded) : undefined) ||
-    (unpadded ? productImageMap.get(unpadded.toLowerCase()) : undefined) ||
-    (item.productId ? productImageMap.get(String(item.productId)) : undefined)
-  );
+  if (productImageMap && productImageMap.size > 0) {
+    const cleanP = (item.partNo || '').trim();
+    const unpadded = cleanP.replace(/^0+/, '');
+    const fromCatalog =
+      (item.productId ? productImageMap.get(String(item.productId)) : undefined) ||
+      (cleanP ? productImageMap.get(cleanP) : undefined) ||
+      (cleanP ? productImageMap.get(cleanP.toLowerCase()) : undefined) ||
+      (unpadded ? productImageMap.get(unpadded) : undefined) ||
+      (unpadded ? productImageMap.get(unpadded.toLowerCase()) : undefined);
+    if (fromCatalog) return fromCatalog;
+  }
+  return item.imageUrl || undefined;
 };
 
 interface AlternateSlNoCellProps {
