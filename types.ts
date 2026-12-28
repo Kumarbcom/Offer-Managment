@@ -108,6 +108,15 @@ export type ProductBrand = typeof PRODUCTS_BRANDS[number];
 export type ModeOfEnquiry = typeof MODES_OF_ENQUIRY[number];
 export type QuotationStatus = typeof QUOTATION_STATUSES[number];
 
+export interface QuotationRevisionEntry {
+  rev: number;
+  savedAt: string;
+  savedBy: string;
+  grandTotal: number;
+  itemCount: number;
+  summary: string;
+}
+
 export interface Quotation {
   id: number;
   quotationDate: string; // YYYY-MM-DD
@@ -129,6 +138,7 @@ export interface Quotation {
   updatedAt?: string;
   revisionNumber?: number;
   initialSnapshot?: { quotationDate?: string; details: QuotationItem[]; otherTerms?: string; paymentTerms?: PaymentTerm; gstAdded?: boolean; };
+  revisionHistory?: QuotationRevisionEntry[];
 }
 
 export interface DeliveryChallanItem {

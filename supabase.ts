@@ -97,13 +97,16 @@ export const mapToSupabase = (tableName: TableName, item: any): any => {
         if (item.id && item.id !== 0) {
             payload.id = item.id;
         }
-        // Persist revisionNumber inside details JSONB without requiring database schema changes
+        // Persist revision metadata inside details JSONB without requiring database schema changes
         if (payload.details && payload.details.length > 0) {
             payload.details = payload.details.map((d: any, idx: number) => {
                 if (idx === 0) {
                     const first = (d && typeof d === 'object' && !Array.isArray(d)) ? { ...d } : {};
                     if (item.revisionNumber !== undefined) first._rev = item.revisionNumber;
                     if (item.initialSnapshot) first._initialSnapshot = item.initialSnapshot;
+                    if (Array.isArray(item.revisionHistory) && item.revisionHistory.length > 0) {
+                        first._revisionHistory = item.revisionHistory;
+                    }
                     return first;
                 }
                 return d;
@@ -273,7 +276,8 @@ export const mapFromSupabase = (tableName: TableName, item: any): any => {
             gstAdded: !!(get(['gst_added', 'gstAdded'], false)),
             updatedAt: item.updated_at || item.created_at || '',
             revisionNumber: (item.details && item.details[0] && item.details[0]._rev) ? Number(item.details[0]._rev) : 0,
-            initialSnapshot: (item.details && item.details[0] && item.details[0]._initialSnapshot) ? item.details[0]._initialSnapshot : undefined
+            initialSnapshot: (item.details && item.details[0] && item.details[0]._initialSnapshot) ? item.details[0]._initialSnapshot : undefined,
+            revisionHistory: (item.details && item.details[0] && Array.isArray(item.details[0]._revisionHistory)) ? item.details[0]._revisionHistory : undefined
         };
     }
 

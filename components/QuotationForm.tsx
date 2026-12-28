@@ -1585,38 +1585,88 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
       
       let quotationToSave = { ...formData };
 
-      // Automatic Amendment Detection on Save:
-      // When saving an existing quotation (id > 0), if prices, discounts, quantities, items, or terms changed compared to original loaded quotation:
+      // Automatic Amendment Detection & Revision Recording on Save:
+      // When saving an existing quotation (id > 0), detect any content/pricing/terms/alternate change,
+      // preserve Rev 0 snapshot, always increment revisionNumber, and append a Revision History entry.
       const stripMetaFromDetails = (dets: QuotationItem[]) =>
           (dets || []).map((d: any) => {
-              const { _rev, _initialSnapshot, ...clean } = d || {};
+              const { _rev, _initialSnapshot, _revisionHistory, ...clean } = d || {};
               return clean;
           });
 
       const orig = originalQuotationOnLoadRef.current;
       if (!isNew && orig && orig.details && orig.details.length > 0) {
-          const hasPriceOrDetailChange = (() => {
-              if (orig.details.length !== quotationToSave.details.length) return true;
-              if (orig.quotationDate !== quotationToSave.quotationDate) return true;
-              if ((orig.otherTerms || '') !== (quotationToSave.otherTerms || '')) return true;
-              if ((orig.paymentTerms || '') !== (quotationToSave.paymentTerms || '')) return true;
-              if (Boolean(orig.gstAdded) !== Boolean(quotationToSave.gstAdded)) return true;
-              for (let i = 0; i < quotationToSave.details.length; i++) {
-                  const curr = quotationToSave.details[i];
-                  const old = orig.details[i];
-                  if (!old) return true;
-                  if (curr.partNo !== old.partNo) return true;
-                  if ((Number(curr.moq) || 0) !== (Number(old.moq) || 0)) return true;
-                  if ((Number(curr.req) || 0) !== (Number(old.req) || 0)) return true;
-                  if (Math.abs((Number(curr.price) || 0) - (Number(old.price) || 0)) > 0.01) return true;
-                  if (Math.abs((Number(curr.discount) || 0) - (Number(old.discount) || 0)) > 0.01) return true;
-                  if ((curr.stockStatus || '') !== (old.stockStatus || '')) return true;
-                  if (Boolean(curr.airFreight) !== Boolean(old.airFreight)) return true;
-              }
-              return false;
-          })();
+          const changedReasons: string[] = [];
+          if (orig.details.length !== quotationToSave.details.length) changedReasons.push('Item count changed');
+          if (orig.quotationDate !== quotationToSave.quotationDate) changedReasons.push('Quotation date changed');
+          if ((orig.otherTerms || '') !== (quotationToSave.otherTerms || '')) changedReasons.push('Other terms changed');
+          if ((orig.paymentTerms || '') !== (quotationToSave.paymentTerms || '')) changedReasons.push('Payment terms changed');
+          if (Boolean(orig.gstAdded) !== Boolean(quotationToSave.gstAdded)) changedReasons.push('GST setting changed');
+          if ((orig.customerId || null) !== (quotationToSave.customerId || null)) changedReasons.push('Customer changed');
+          if ((orig.salesPersonId || null) !== (quotationToSave.salesPersonId || null)) changedReasons.push('Sales person changed');
+          if ((orig.contactPerson || '') !== (quotationToSave.contactPerson || '')) changedReasons.push('Contact person changed');
+          if ((orig.contactNumber || '') !== (quotationToSave.contactNumber || '')) changedReasons.push('Contact number changed');
+          if ((orig.productsBrand || '') !== (quotationToSave.productsBrand || '')) changedReasons.push('Brand changed');
 
-          if (hasPriceOrDetailChange) {
+          let linePriceChanged = false;
+          let lineDiscChanged = false;
+          let lineQtyChanged = false;
+          let lineItemChanged = false;
+          let lineAltChanged = false;
+          let lineStockChanged = false;
+          let lineFreightChanged = false;
+
+          for (let i = 0; i < Math.max(quotationToSave.details.length, orig.details.length); i++) {
+              const curr = quotationToSave.details[i];
+              const old = orig.details[i];
+              if (!curr || !old) {
+                  lineItemChanged = true;
+                  continue;
+              }
+              if ((curr.partNo || '') !== (old.partNo || '') || (curr.description || '') !== (old.description || '')) {
+                  lineItemChanged = true;
+              }
+              if ((Number(curr.moq) || 0) !== (Number(old.moq) || 0) || (Number(curr.req) || 0) !== (Number(old.req) || 0)) {
+                  lineQtyChanged = true;
+              }
+              if (Math.abs((Number(curr.price) || 0) - (Number(old.price) || 0)) > 0.01) {
+                  linePriceChanged = true;
+              }
+              if (Math.abs((Number(curr.discount) || 0) - (Number(old.discount) || 0)) > 0.01) {
+                  lineDiscChanged = true;
+              }
+              if ((curr.stockStatus || '') !== (old.stockStatus || '')) {
+                  lineStockChanged = true;
+              }
+              if (
+                  Boolean(curr.airFreight) !== Boolean(old.airFreight) ||
+                  (Number(curr.airFreightDetails?.weightPerMtr) || 0) !== (Number(old.airFreightDetails?.weightPerMtr) || 0) ||
+                  (curr.airFreightDetails?.airFreightLeadTime || '') !== (old.airFreightDetails?.airFreightLeadTime || '')
+              ) {
+                  lineFreightChanged = true;
+              }
+              if (
+                  (curr.optionGroupId || '') !== (old.optionGroupId || '') ||
+                  Boolean(curr.isAlternate) !== Boolean(old.isAlternate) ||
+                  Boolean(curr.isSelectedOption) !== Boolean(old.isSelectedOption)
+              ) {
+                  lineAltChanged = true;
+              }
+          }
+
+          if (lineItemChanged) changedReasons.push('Items updated');
+          if (lineQtyChanged) changedReasons.push('Qty/MOQ updated');
+          if (linePriceChanged) changedReasons.push('Price updated');
+          if (lineDiscChanged) changedReasons.push('Discount updated');
+          if (lineStockChanged) changedReasons.push('Stock status updated');
+          if (lineFreightChanged) changedReasons.push('Air freight updated');
+          if (lineAltChanged) changedReasons.push('Alternate selection updated');
+
+          const hasAnyRevisionChange = changedReasons.length > 0;
+          const prevRev = Number(orig.revisionNumber || 0);
+          const alreadyBumpedManually = Number(quotationToSave.revisionNumber || 0) > prevRev;
+
+          if (hasAnyRevisionChange || alreadyBumpedManually) {
               if (!quotationToSave.initialSnapshot) {
                   quotationToSave.initialSnapshot = orig.initialSnapshot || {
                       quotationDate: orig.quotationDate,
@@ -1626,12 +1676,53 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
                       gstAdded: orig.gstAdded
                   };
               }
-              if ((quotationToSave.revisionNumber || 0) <= (orig.revisionNumber || 0)) {
-                  quotationToSave.revisionNumber = (orig.revisionNumber || 0) + 1;
-              }
+              const nextRev = alreadyBumpedManually
+                  ? Number(quotationToSave.revisionNumber)
+                  : prevRev + 1;
+              quotationToSave.revisionNumber = nextRev;
+
               if (quotationToSave.status === 'Open' || quotationToSave.status === 'Under Review') {
                   quotationToSave.status = 'Need Amendment';
               }
+
+              // Record compact Revision History (keeps Rev 0 baseline entry + every subsequent saved revision)
+              const existingHistory = Array.isArray(orig.revisionHistory)
+                  ? [...orig.revisionHistory]
+                  : [];
+              if (existingHistory.length === 0) {
+                  const initSnapDetails = quotationToSave.initialSnapshot?.details || orig.details;
+                  const initBase = (initSnapDetails || []).reduce((acc, it) => {
+                      if (!isQuotationItemActive(it)) return acc;
+                      const net = (Number(it.price) || 0) * (1 - (parseFloat(String(it.discount)) || 0) / 100);
+                      return acc + net * (Number(it.moq) || Number(it.req) || 0);
+                  }, 0);
+                  const initTotal = Math.round(initBase * ((quotationToSave.initialSnapshot?.gstAdded ?? orig.gstAdded) ? 1.18 : 1));
+                  existingHistory.push({
+                      rev: 0,
+                      savedAt: orig.updatedAt || orig.quotationDate || new Date().toISOString(),
+                      savedBy: orig.preparedBy || 'System',
+                      grandTotal: initTotal,
+                      itemCount: (initSnapDetails || []).length,
+                      summary: 'Original Offer (Rev 0)',
+                  });
+              }
+
+              const newBase = (quotationToSave.details || []).reduce((acc, it) => {
+                  if (!isQuotationItemActive(it)) return acc;
+                  const net = (Number(it.price) || 0) * (1 - (parseFloat(String(it.discount)) || 0) / 100);
+                  return acc + net * (Number(it.moq) || Number(it.req) || 0);
+              }, 0);
+              const newTotal = Math.round(newBase * (quotationToSave.gstAdded ? 1.18 : 1));
+
+              existingHistory.push({
+                  rev: nextRev,
+                  savedAt: new Date().toISOString(),
+                  savedBy: currentUser?.name || quotationToSave.preparedBy || 'User',
+                  grandTotal: newTotal,
+                  itemCount: (quotationToSave.details || []).length,
+                  summary: changedReasons.length > 0 ? changedReasons.join(', ') : `Revision ${nextRev} saved`,
+              });
+              quotationToSave.revisionHistory = existingHistory;
           }
       }
 

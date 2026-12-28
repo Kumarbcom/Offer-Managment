@@ -487,6 +487,52 @@ export const QuotationDiffModal: React.FC<QuotationDiffModalProps> = ({
             </div>
           </div>
 
+          {/* Revision History Log */}
+          {Array.isArray(quotation.revisionHistory) && quotation.revisionHistory.length > 0 && (
+            <div className="bg-white rounded-lg border border-slate-300 shadow-xs overflow-hidden">
+              <div className="px-3 py-2 bg-slate-100 border-b border-slate-300 font-bold text-xs text-slate-800 flex items-center justify-between">
+                <span>Saved Revision History Log</span>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  {quotation.revisionHistory.length} recorded {quotation.revisionHistory.length === 1 ? 'version' : 'versions'}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 text-[9px] uppercase font-bold tracking-wider">
+                      <th className="p-1.5 text-center w-16 border-r border-slate-200">Rev</th>
+                      <th className="p-1.5 text-left w-36 border-r border-slate-200">Saved Date &amp; Time</th>
+                      <th className="p-1.5 text-left w-28 border-r border-slate-200">Saved By</th>
+                      <th className="p-1.5 text-right w-28 border-r border-slate-200">Grand Total</th>
+                      <th className="p-1.5 text-left">Recorded Changes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {quotation.revisionHistory.map((entry, hIdx) => (
+                      <tr key={`${entry.rev}-${hIdx}`} className={entry.rev === diff.revisionNumber ? 'bg-indigo-50/60 font-semibold' : 'hover:bg-slate-50'}>
+                        <td className="p-1.5 text-center border-r border-slate-200 font-mono font-bold text-indigo-800">
+                          Rev {entry.rev}
+                        </td>
+                        <td className="p-1.5 border-r border-slate-200 text-slate-600 whitespace-nowrap font-mono text-[10px]">
+                          {entry.savedAt ? new Date(entry.savedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                        </td>
+                        <td className="p-1.5 border-r border-slate-200 text-slate-700 truncate">
+                          {entry.savedBy || '—'}
+                        </td>
+                        <td className="p-1.5 text-right border-r border-slate-200 font-mono text-slate-900">
+                          {formatCurrency(entry.grandTotal || 0)}
+                        </td>
+                        <td className="p-1.5 text-slate-600">
+                          {entry.summary || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Footer Remarks / Legend */}
           <div className="text-[10px] text-slate-500 bg-white p-3 rounded-lg border border-slate-200 flex items-center justify-between flex-wrap gap-2">
             <div>
