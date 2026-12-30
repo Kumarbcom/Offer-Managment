@@ -2197,48 +2197,51 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
           
           worksheet.addRow([]);
           
+          const totalAmountColIdx = exportType === 'withAirFreight' ? totalCols : (totalCols - 1); // 1-indexed: H (8), J (10), M (13)
+          const totalColCharForSum = String.fromCharCode(64 + totalAmountColIdx); // Total Amount column letter
+          const labelStartCol = totalAmountColIdx - 3; // 1-indexed start col for merged label
+          const labelEndCol = totalAmountColIdx - 1;   // 1-indexed end col for merged label
+
           const createSummaryRow = (label: string, formula: string) => {
               const rowData = new Array(totalCols).fill("");
-              rowData[totalCols - 5] = label; // Place label 3 cols before Total Amount
-              rowData[totalCols - 2] = { formula }; // Place value under Total Amount
+              rowData[labelStartCol - 1] = label;
+              rowData[totalAmountColIdx - 1] = { formula };
               const row = worksheet.addRow(rowData);
-              
-              worksheet.mergeCells(row.number, totalCols - 4, row.number, totalCols - 2);
-              
-              row.getCell(totalCols - 4).alignment = { horizontal: 'right' };
-              row.getCell(totalCols - 1).alignment = { horizontal: 'right' };
+
+              worksheet.mergeCells(row.number, labelStartCol, row.number, labelEndCol);
+
+              row.getCell(labelStartCol).alignment = { horizontal: 'right' };
+              row.getCell(totalAmountColIdx).alignment = { horizontal: 'right' };
               return row;
           };
 
-          const totalColCharForSum = String.fromCharCode(64 + totalCols - 1); // Total Amount column
-
           const subtotalRow = createSummaryRow("SUBTOTAL:", `ROUND(SUM(${totalColCharForSum}${startDataRow}:${totalColCharForSum}${lastDataRow}), 2)`);
-          subtotalRow.getCell(totalCols - 4).font = headerFont;
-          subtotalRow.getCell(totalCols - 1).numFmt = '#,##0.00';
-          subtotalRow.getCell(totalCols - 1).font = headerFont;
+          subtotalRow.getCell(labelStartCol).font = headerFont;
+          subtotalRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
+          subtotalRow.getCell(totalAmountColIdx).font = headerFont;
 
           if (formData.gstAdded) {
               const gstRow = createSummaryRow("GST 18%:", `ROUND(${totalColCharForSum}${subtotalRow.number}*0.18, 2)`);
-              gstRow.getCell(totalCols - 4).font = headerFont;
-              gstRow.getCell(totalCols - 1).numFmt = '#,##0.00';
+              gstRow.getCell(labelStartCol).font = headerFont;
+              gstRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
 
               const roundOffRow = createSummaryRow("Round Off:", `ROUND(${totalColCharForSum}${subtotalRow.number}+${totalColCharForSum}${gstRow.number}, 0) - (${totalColCharForSum}${subtotalRow.number}+${totalColCharForSum}${gstRow.number})`);
-              roundOffRow.getCell(totalCols - 4).font = headerFont;
-              roundOffRow.getCell(totalCols - 1).numFmt = '#,##0.00';
+              roundOffRow.getCell(labelStartCol).font = headerFont;
+              roundOffRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
 
               const grandTotalRow = createSummaryRow("GRAND TOTAL:", `ROUND(${totalColCharForSum}${subtotalRow.number}+${totalColCharForSum}${gstRow.number}, 0)`);
-              grandTotalRow.getCell(totalCols - 4).font = titleFont;
-              grandTotalRow.getCell(totalCols - 1).numFmt = '#,##0.00';
-              grandTotalRow.getCell(totalCols - 1).font = titleFont;
+              grandTotalRow.getCell(labelStartCol).font = titleFont;
+              grandTotalRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
+              grandTotalRow.getCell(totalAmountColIdx).font = titleFont;
           } else {
               const roundOffRow = createSummaryRow("Round Off:", `ROUND(${totalColCharForSum}${subtotalRow.number}, 0) - ${totalColCharForSum}${subtotalRow.number}`);
-              roundOffRow.getCell(totalCols - 4).font = headerFont;
-              roundOffRow.getCell(totalCols - 1).numFmt = '#,##0.00';
+              roundOffRow.getCell(labelStartCol).font = headerFont;
+              roundOffRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
 
               const grandTotalRow = createSummaryRow("TOTAL AMOUNT:", `ROUND(${totalColCharForSum}${subtotalRow.number}, 0)`);
-              grandTotalRow.getCell(totalCols - 4).font = titleFont;
-              grandTotalRow.getCell(totalCols - 1).numFmt = '#,##0.00';
-              grandTotalRow.getCell(totalCols - 1).font = titleFont;
+              grandTotalRow.getCell(labelStartCol).font = titleFont;
+              grandTotalRow.getCell(totalAmountColIdx).numFmt = '#,##0.00';
+              grandTotalRow.getCell(totalAmountColIdx).font = titleFont;
           }
 
           // 8. FOOTER (Words & Terms)
