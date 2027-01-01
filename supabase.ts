@@ -1,7 +1,7 @@
 
 import { supabase } from './supabaseClient';
 import type { Customer, Product, Quotation } from './types';
-import { idbGet } from './utils/idbStorage';
+import { idbGet, idbSet } from './utils/idbStorage';
 import { USERS } from './auth';
 
 type TableName = 'salesPersons' | 'customers' | 'products' | 'quotations' | 'users' | 'deliveryChallans' | 'stockStatements' | 'pendingSOs';

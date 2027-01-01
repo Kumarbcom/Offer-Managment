@@ -4,6 +4,11 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { StudioSite } from './components/StudioSite';
 
+// Compatibility guard for pdfjs-dist v6+ on older Chromium/Edge/Android WebViews
+if (typeof (globalThis as any).Iterator === 'undefined') {
+  (globalThis as any).Iterator = function Iterator() {};
+}
+
 const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error("Could not find root element to mount to");
