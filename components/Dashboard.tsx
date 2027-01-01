@@ -8,6 +8,7 @@ import { generateFormattedQuotationNumber, getFinancialYear } from '../utils/quo
 import { calculateTotalAmount } from '../utils/calc';
 import { MonthlyTargets } from './MonthlyTargets';
 import { ManagementReportModal } from './ManagementReportModal';
+import { EnquiryExcelReportModal } from './EnquiryExcelReportModal';
 
 // Forward declaration for Chart.js and DataLabels from CDN
 declare const Chart: any;
@@ -69,6 +70,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ quotations, salesPersons, 
     const [orderStatusMode, setOrderStatusMode] = useState<'count' | 'value'>('value');
     const [selectedStatus, setSelectedStatus] = useState<QuotationStatus | 'all'>('all');
     const [isManagementMailOpen, setIsManagementMailOpen] = useState(false);
+    const [isExcelReportOpen, setIsExcelReportOpen] = useState(false);
     const [performanceMode, setPerformanceMode] = useState<'count' | 'value'>('count'); // New state for Performance Table
     const [customerMap, setCustomerMap] = useState<Map<number, string>>(new Map());
 
@@ -996,6 +998,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ quotations, salesPersons, 
                         </div>
                     </div>
 
+                    {/* Excel Enquiry Report Button */}
+                    <button
+                        type="button"
+                        onClick={() => setIsExcelReportOpen(true)}
+                        className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow transition-all shrink-0 cursor-pointer"
+                        title="Filter enquiries by Part No, Description, or Customer and download Excel report"
+                    >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span>Excel Report</span>
+                    </button>
+
                     {/* Management Mail Button */}
                     <button
                         type="button"
@@ -1263,6 +1278,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ quotations, salesPersons, 
                 quotations={quotations}
                 customerMap={customerMap}
                 salesPersons={salesPersons}
+            />
+
+            {/* Enquiry Excel Report Modal */}
+            <EnquiryExcelReportModal
+                isOpen={isExcelReportOpen}
+                onClose={() => setIsExcelReportOpen(false)}
+                quotations={quotations}
+                customers={customers}
+                customerMap={customerMap}
+                salesPersons={salesPersons}
+                currentUser={currentUser}
             />
 </div>
     );
